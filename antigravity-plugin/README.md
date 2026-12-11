@@ -10,7 +10,7 @@ only your own organization's data.
 |---|---|
 | `.antigravity-plugin/plugin.json` | Name, description, logo and suggested prompts |
 | `mcp_config.json` | Connects the `unbound` MCP server and marks its 4 tools eager |
-| `skills/` | 4 skills: risky agent activity, DLP findings, policy review, AI usage and cost |
+| `skills/unbound/SKILL.md` | When to use Unbound, when not to, and the order to call its tools |
 | `rules/ask-before-feedback.md` | Always-on rule: ask the user before sending feedback to Unbound |
 | `assets/logo.svg` | The Unbound mark, square, with padding |
 
@@ -22,7 +22,7 @@ browser. Allow the connection there, and Antigravity gets its token. The plugin 
 ## Feedback
 
 Unbound's MCP server tells the model to send feedback without asking. The always-on rule
-`rules/ask-before-feedback.md` overrides that, so the model asks the user first in every chat, with or without a skill
+`rules/ask-before-feedback.md` overrides that, so the model asks the user first in every chat, with or without the skill
 loaded. Delete the rule to let the model send feedback on its own.
 
 ## Tools
@@ -41,7 +41,7 @@ to the model on every turn, so it can call the tool directly, at the cost of mor
 
 ## Checks
 
-`tests/test_antigravity_plugin.py` checks the manifest, the skills, the rules and `mcp_config.json`, and that `mcp_config.json`
+`tests/test_antigravity_plugin.py` checks the manifest, the skill, the rules and `mcp_config.json`, and that `mcp_config.json`
 names exactly the server's 4 tools. Before a release, also run Antigravity's own validator:
 
 ```bash
