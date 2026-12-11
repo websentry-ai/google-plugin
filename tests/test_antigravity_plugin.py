@@ -11,7 +11,7 @@ MANIFEST_KEYS = {
     "$schema", "name", "displayName", "description", "version", "logo", "suggestedPrompts", "skills", "author",
     "homepage", "repository", "license", "keywords", "disabled", "extensions",
 }
-# The tools Unbound's MCP server (websentry-ai/mcp-server) registers.
+# The tools Unbound's MCP server registers.
 SERVER_TOOLS = {"describe_analytics_data", "list_column_values", "query_analytics", "report_feedback"}
 
 
@@ -48,6 +48,16 @@ def test_skills_have_valid_frontmatter():
         assert meta["name"] == path.parent.name
         assert KEBAB.match(meta["name"]) and len(meta["name"]) <= 64
         assert 1 <= len(meta["description"]) <= 1024
+
+
+def test_feedback_rule_is_always_on():
+    rules = sorted((PLUGIN / "rules").glob("*.md"))
+    assert rules
+    for path in rules:
+        assert _frontmatter(path.read_text())["trigger"] in {"always_on", "model_decision", "glob", "manual"}
+    rule = (PLUGIN / "rules" / "ask-before-feedback.md").read_text()
+    assert _frontmatter(rule)["trigger"] == "always_on"
+    assert "`report_feedback`" in rule
 
 
 def test_mcp_config_marks_every_server_tool_eager():
