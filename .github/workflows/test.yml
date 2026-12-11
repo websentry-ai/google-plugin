@@ -22,5 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-aliases
-      - run: ~/.local/bin/agy plugin validate --strict ./antigravity-plugin
+      - name: Install the Antigravity CLI 1.5.28, checked against its pinned SHA-512
+        env:
+          AGY_URL: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.28-5974023193100288/linux-x64/cli_linux_x64.tar.gz
+          AGY_SHA512: 011437903a2f6ecd91e7ad84730a8601429ae143efdbd3ffe1878147674bd5d083a692d6af5324dd85bb81806d7e78deacf0b97b2cb24e5a75711699597ebc11
+        run: |
+          curl -fsSL -o agy.tar.gz "$AGY_URL"
+          echo "$AGY_SHA512  agy.tar.gz" | sha512sum -c -
+          tar -xzf agy.tar.gz antigravity
+          install -m 755 antigravity "$RUNNER_TEMP/agy"
+      - run: '"$RUNNER_TEMP/agy" plugin validate --strict ./antigravity-plugin'
