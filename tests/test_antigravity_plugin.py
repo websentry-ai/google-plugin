@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import yaml
+
 PLUGIN = Path(__file__).resolve().parent.parent / "antigravity-plugin"
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # Top-level keys Antigravity's plugin.json schema allows; it rejects any other (additionalProperties: false).
@@ -22,7 +24,7 @@ def _manifest() -> dict:
 def _frontmatter(text: str) -> dict:
     match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
     assert match, "SKILL.md must start with YAML frontmatter"
-    return dict(line.split(": ", 1) for line in match.group(1).splitlines())
+    return yaml.safe_load(match.group(1))
 
 
 def test_manifest_meets_marketplace_rules():

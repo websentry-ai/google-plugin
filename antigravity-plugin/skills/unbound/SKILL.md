@@ -1,6 +1,6 @@
 ---
 name: unbound
-description: Answer questions about the organization's AI coding agents from Unbound: AI usage and cost, risky commands and MCP tool calls, DLP findings and policies. Use when the user asks about their teams' or organization's AI use, not this machine.
+description: "Answer questions about the organization's AI coding agents from Unbound: AI usage and cost, risky commands and MCP tool calls, DLP findings and policies. Use when the user asks about their teams' or organization's AI use, not this machine."
 ---
 
 # Unbound
