@@ -1,0 +1,17 @@
+{
+  "name": "unbound",
+  "displayName": "Unbound",
+  "version": "0.1.0",
+  "description": "Ask about your organization's AI coding agents in plain words: risky commands and MCP tool calls, DLP findings, policies, and AI usage and cost.",
+  "author": {
+    "name": "Unbound Security",
+    "email": "support@unboundsecurity.ai",
+    "url": "https://getunbound.ai"
+  },
+  "repository": "https://github.com/websentry-ai/google-plugin",
+  "homepage": "https://getunbound.ai",
+  "license": "MIT",
+  "keywords": ["security", "governance", "dlp", "ai-usage", "coding-agents", "mcp"],
+  "skills": ["./skills/unbound/SKILL.md"],
+  "mcpServers": "./.mcp.json"
+}

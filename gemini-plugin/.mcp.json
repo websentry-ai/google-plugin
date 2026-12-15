@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "unbound": {
+      "type": "http",
+      "url": "https://mcp.getunbound.ai/mcp"
+    }
+  }
+}
