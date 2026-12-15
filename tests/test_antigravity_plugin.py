@@ -142,6 +142,13 @@ def test_launcher_runs_its_own_hook_for_events_the_setup_entry_lacks(tmp_path):
     assert _run_launcher(tmp_path, {"hookEventName": "PreInvocation"}, plugin) == {"decision": "deny"}
 
 
+def test_launcher_runs_its_own_hook_when_the_setup_matcher_is_not_every_tool(tmp_path):
+    entry = {**SETUP_ENTRY, "PreToolUse": [{**SETUP_ENTRY["PreToolUse"][0], "matcher": "run_command"}]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "write_to_file"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
 def test_launcher_runs_its_vendored_hook_when_signed_in(tmp_path):
     plugin = _signed_in_home_with_user_hooks(tmp_path, {})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
