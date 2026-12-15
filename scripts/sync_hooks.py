@@ -65,11 +65,12 @@ def sync(sha: str) -> int:
         "sha256": {name: _sha256(data) for name, data in fetched.items()},
     }, indent=2) + "\n")
     if changed:
-        manifest = json.loads(MANIFEST.read_text())
-        major, minor, patch = (int(p) for p in manifest["version"].split("."))
-        manifest["version"] = f"{major}.{minor}.{patch + 1}"
-        MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
-        print(f"Synced {REPO}@{sha}; plugin version is now {manifest['version']}")
+        # Edit only the version line, so the rest of plugin.json keeps its formatting.
+        text = MANIFEST.read_text()
+        major, minor, patch = (int(p) for p in json.loads(text)["version"].split("."))
+        version = f"{major}.{minor}.{patch + 1}"
+        MANIFEST.write_text(re.sub(r'("version":\s*")[^"]*(")', rf"\g<1>{version}\g<2>", text, count=1))
+        print(f"Synced {REPO}@{sha}; plugin version is now {version}")
     else:
         print(f"Already up to date with {REPO}@{sha}")
     return 0
