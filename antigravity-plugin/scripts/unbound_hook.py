@@ -31,9 +31,9 @@ def _setup_hook_covers(event_name) -> bool:
     entry = _read_json(USER_HOOKS).get("unbound")
     if not (isinstance(entry, dict) and entry.get("enabled") is True and entry.get(event_name)):
         return False
-    # Tool events must match every tool, as setup and MDM write them.
+    # Tool events need a group that matches every tool and has a hook, as setup and MDM write them.
     if event_name in ("PreToolUse", "PostToolUse"):
-        return any(isinstance(g, dict) and g.get("matcher") == "*" for g in entry[event_name])
+        return any(isinstance(g, dict) and g.get("matcher") == "*" and g.get("hooks") for g in entry[event_name])
     return True
 
 

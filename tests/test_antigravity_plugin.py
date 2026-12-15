@@ -186,3 +186,10 @@ def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_launcher_runs_its_own_hook_when_the_setup_matcher_has_no_hooks(tmp_path):
+    entry = {**SETUP_ENTRY, "PreToolUse": [{"matcher": "*", "hooks": []}]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
