@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import pty
 import re
 import shutil
 import select
@@ -146,8 +148,19 @@ SETUP_ENTRY = {"enabled": True, "PreToolUse": [{"matcher": "*", "hooks": [
 
 def test_launcher_defers_to_hooks_installed_by_setup(tmp_path):
     plugin = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
+    (tmp_path / ".gemini" / "antigravity-hooks").mkdir()
+    (tmp_path / ".gemini" / "antigravity-hooks" / "unbound.py").write_text("")
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("command", ["true", "python3 ~/.gemini/antigravity-hooks/unbound.py"])
+def test_launcher_runs_its_own_hook_when_the_setup_entry_is_not_setups_hook(tmp_path, command):
+    # A hooks.json entry named unbound only switches the plugin off when it runs setup's hook file and that file exists.
+    entry = {**SETUP_ENTRY, "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command}]}]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
 
 
 def test_launcher_runs_its_own_hook_when_the_setup_entry_is_disabled(tmp_path):
@@ -257,3 +270,22 @@ def test_launcher_runs_its_own_hook_when_the_setup_matcher_has_no_hooks(tmp_path
     plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
+def test_custom_domain_login_only_allows_this_machine(tmp_path):
+    # Even with a person at a terminal, --allow-custom-domain never points the hooks at another machine's gateway.
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
+    login = PLUGIN / "skills" / "unbound-login" / "login.py"
+    primary, secondary = pty.openpty()
+    try:
+        os.write(primary, b"yes\n")
+        proc = subprocess.run([sys.executable, str(login), "--allow-custom-domain", "--domain", "https://console.example.com",
+                               "--backend-url", "https://backend.example.com", "--gateway-url", "https://gw.example.com"],
+                              capture_output=True, text=True, env=env, stdin=secondary, timeout=10)
+    finally:
+        os.close(primary)
+        os.close(secondary)
+    assert proc.returncode == 1
+    assert "this machine" in proc.stdout
+    assert "api-key-callback" not in proc.stdout
+    assert not (tmp_path / ".unbound").exists()

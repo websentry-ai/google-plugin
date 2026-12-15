@@ -3,8 +3,8 @@
 
   python3 login.py [--domain gateway.getunbound.ai] [--backend-url URL] [--gateway-url URL] [--allow-custom-domain]
 
-All three addresses must be https on getunbound.ai. --allow-custom-domain lifts that for a local or self-hosted
-console; it needs --backend-url and --gateway-url too, and a person typing "yes" in a terminal.
+All three addresses must be https on getunbound.ai. --allow-custom-domain lifts that for a console on this machine
+(localhost); it needs --backend-url and --gateway-url too, and a person typing "yes" in a terminal.
 """
 
 import argparse
@@ -44,10 +44,17 @@ def _is_unbound_url(url: str) -> bool:
     return parsed.scheme == "https" and (host == "getunbound.ai" or host.endswith(".getunbound.ai"))
 
 
+def _is_this_machine(url: str) -> bool:
+    return (urlparse(url).hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
+
+
 def _confirm_custom_domain(args, frontend_url: str, backend_url: str, gateway_url: str) -> bool:
     # A custom domain sends every tool call to that gateway, so a person confirms it, not the agent.
     if not (args.backend_url and args.gateway_url):
         print("Not signing in: a custom console also needs --backend-url and --gateway-url for that deployment.")
+        return False
+    if not all(_is_this_machine(url) for url in (frontend_url, backend_url, gateway_url) if not _is_unbound_url(url)):
+        print("Not signing in: --allow-custom-domain only allows addresses on this machine (localhost).")
         return False
     if not sys.stdin.isatty():
         print("Not signing in: run this yourself in a terminal to use addresses outside getunbound.ai.")
@@ -68,7 +75,7 @@ def main() -> int:
     parser.add_argument("--backend-url")
     parser.add_argument("--gateway-url")
     parser.add_argument("--allow-custom-domain", action="store_true",
-                        help="Allow addresses outside getunbound.ai, such as a local or self-hosted console")
+                        help="Allow addresses on this machine (localhost), such as a local console")
     args = parser.parse_args()
 
     setup = _load_setup()

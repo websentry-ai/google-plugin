@@ -10,6 +10,7 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 HOOK_SCRIPT = PLUGIN_ROOT / "vendor" / "unbound.py"
 USER_HOOKS = Path.home() / ".gemini" / "config" / "hooks.json"
+SETUP_HOOK = Path.home() / ".gemini" / "antigravity-hooks" / "unbound.py"
 UNBOUND_CONFIG = Path.home() / ".unbound" / "config.json"
 SIGN_IN_TEXT = "Unbound is not signed in on this machine, so its checks are off. Run /unbound-login to sign in."
 
@@ -31,10 +32,14 @@ def _setup_hook_covers(event_name) -> bool:
     entry = _read_json(USER_HOOKS).get("unbound")
     if not (isinstance(entry, dict) and entry.get("enabled") is True and entry.get(event_name)):
         return False
-    # Tool events need a group that matches every tool and has a hook, as setup and MDM write them.
+    # Only setup's own hook file counts, so any other entry named unbound can't switch the plugin's checks off.
+    if not SETUP_HOOK.is_file():
+        return False
+    groups = [g for g in entry[event_name] if isinstance(g, dict)]
     if event_name in ("PreToolUse", "PostToolUse"):
-        return any(isinstance(g, dict) and g.get("matcher") == "*" and g.get("hooks") for g in entry[event_name])
-    return True
+        groups = [g for g in groups if g.get("matcher") == "*"]
+    return any(isinstance(h, dict) and "antigravity-hooks/unbound.py" in str(h.get("command", ""))
+               for g in groups for h in (g.get("hooks") or []))
 
 
 def main() -> None:
