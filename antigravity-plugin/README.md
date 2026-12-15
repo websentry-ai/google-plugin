@@ -40,7 +40,7 @@ The hook needs Python 3 and curl. It fails open when Unbound can't be reached, a
 so treat it as a trial path, not enforcement. For enforcement, install the hooks through MDM.
 
 `vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day and opens
-a PR that copies the new files, records their SHA-256 and bumps the plugin version. To sync by hand:
+a PR that copies the new files and records their SHA-256. To sync by hand:
 
 ```bash
 python3 scripts/sync_hooks.py           # newest commit on setup's main

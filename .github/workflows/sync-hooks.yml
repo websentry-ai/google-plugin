@@ -63,4 +63,4 @@ jobs:
           [ "$prs" = 0 ] || exit 0
           gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Sync the Antigravity hook from setup@${SHA:0:12}" \
             -f head="$branch" -f base=main \
-            -f body="Copies antigravity/hooks/unbound.py and setup.py from websentry-ai/setup@${SHA}, records their SHA-256 in vendor/UPSTREAM.json and bumps the plugin version. The sync job ran sync_hooks.py --check and pytest on this pin."
+            -f body="Copies antigravity/hooks/unbound.py and setup.py from websentry-ai/setup@${SHA} and records their SHA-256 in vendor/UPSTREAM.json. The sync job ran sync_hooks.py --check and pytest on this pin."

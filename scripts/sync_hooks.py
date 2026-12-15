@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copy Unbound's Antigravity hook and login code from websentry-ai/setup into the plugin, pinned to one commit.
 
-  python3 scripts/sync_hooks.py           # pin the newest commit on setup's main, bump the plugin version on change
+  python3 scripts/sync_hooks.py           # pin the newest commit on setup's main
   python3 scripts/sync_hooks.py <sha>     # pin that commit
   python3 scripts/sync_hooks.py --check   # fail unless the vendored files match the pinned commit byte for byte
 """
@@ -18,7 +18,6 @@ FILES = {"unbound.py": "antigravity/hooks/unbound.py", "setup.py": "antigravity/
 PLUGIN = Path(__file__).resolve().parent.parent / "antigravity-plugin"
 VENDOR = PLUGIN / "vendor"
 UPSTREAM = VENDOR / "UPSTREAM.json"
-MANIFEST = PLUGIN / ".antigravity-plugin" / "plugin.json"
 
 
 def _curl(url: str) -> bytes:
@@ -65,12 +64,7 @@ def sync(sha: str) -> int:
         "sha256": {name: _sha256(data) for name, data in fetched.items()},
     }, indent=2) + "\n")
     if changed:
-        # Edit only the version line, so the rest of plugin.json keeps its formatting.
-        text = MANIFEST.read_text()
-        major, minor, patch = (int(p) for p in json.loads(text)["version"].split("."))
-        version = f"{major}.{minor}.{patch + 1}"
-        MANIFEST.write_text(re.sub(r'("version":\s*")[^"]*(")', rf"\g<1>{version}\g<2>", text, count=1))
-        print(f"Synced {REPO}@{sha}; plugin version is now {version}")
+        print(f"Synced {REPO}@{sha}")
     else:
         print(f"Already up to date with {REPO}@{sha}")
     return 0
