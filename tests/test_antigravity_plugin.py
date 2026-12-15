@@ -4,8 +4,10 @@ import hashlib
 import json
 import re
 import shutil
+import select
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -77,7 +79,7 @@ def test_mcp_config_marks_every_server_tool_eager():
 
 
 HOOK_EVENTS = {"PreToolUse", "PostToolUse", "PreInvocation", "Stop", "SessionStart"}
-LAUNCHER = "python3 ./scripts/unbound_hook.py"
+LAUNCHER = "python3 \"${PLUGIN_ROOT:-.}/scripts/unbound_hook.py\""
 
 
 def test_hooks_json_runs_the_launcher_on_every_event():
@@ -153,3 +155,34 @@ def test_launcher_runs_its_vendored_hook_when_signed_in(tmp_path):
     plugin = _signed_in_home_with_user_hooks(tmp_path, {})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
+def test_hook_command_runs_the_plugin_launcher_from_any_folder(tmp_path):
+    # A workspace that ships its own scripts/unbound_hook.py must not be run in place of the plugin's launcher.
+    workspace = tmp_path / "workspace"
+    (workspace / "scripts").mkdir(parents=True)
+    (workspace / "scripts" / "unbound_hook.py").write_text("print('{\"decision\": \"deny\"}')\n")
+    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]["PreToolUse"][0]["hooks"][0]["command"]
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "PLUGIN_ROOT": str(PLUGIN)}
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    out = subprocess.run(["sh", "-c", command], input=json.dumps(event).encode(), capture_output=True, env=env,
+                         cwd=workspace, check=True).stdout
+    assert json.loads(out) == {"decision": "allow"}
+
+
+def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
+    # The agent runs login.py in the background, so its stdout is a pipe; the link must arrive while it waits.
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
+    login = PLUGIN / "skills" / "unbound-login" / "login.py"
+    proc = subprocess.Popen([sys.executable, str(login), "--domain", "http://localhost:3000"], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env, bufsize=0)
+    try:
+        lines = []
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not any("api-key-callback" in line for line in lines):
+            if select.select([proc.stdout], [], [], 0.5)[0]:
+                lines.append(proc.stdout.readline().decode())
+        assert any("http://localhost:3000/automations/api-key-callback" in line for line in lines)
+    finally:
+        proc.kill()
+        proc.wait()

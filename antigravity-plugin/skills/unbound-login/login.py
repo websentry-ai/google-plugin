@@ -20,6 +20,8 @@ def _load_setup():
 
 
 def main() -> int:
+    # The agent runs this in the background with stdout on a pipe; flush each line so the sign-in link shows at once.
+    sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("--domain", default="gateway.getunbound.ai")
     parser.add_argument("--backend-url", default="https://backend.getunbound.ai")
