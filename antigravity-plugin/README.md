@@ -34,8 +34,7 @@ For each event, `scripts/unbound_hook.py` does one of these:
    lets that entry run, so no event is counted twice.
 2. If the machine isn't signed in, it allows the event. At the start of each conversation it tells the user to run
    `/unbound-login`.
-3. If the `unbound-hook` binary is on `PATH`, it runs `unbound-hook hook antigravity`.
-4. Otherwise it runs `vendor/unbound.py`.
+3. Otherwise it runs `vendor/unbound.py`, the copy pinned in `vendor/UPSTREAM.json`.
 
 The hook needs Python 3 and curl. It fails open when Unbound can't be reached, and a user can turn the plugin off,
 so treat it as a trial path, not enforcement. For enforcement, install the hooks through MDM.

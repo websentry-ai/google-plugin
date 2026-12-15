@@ -3,7 +3,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,11 +25,6 @@ def _read_json(path: Path) -> dict:
 def _allow(event_name) -> str:
     # Antigravity blocks a tool on {}, so PreToolUse needs an explicit allow.
     return json.dumps({"decision": "allow"} if event_name == "PreToolUse" else {})
-
-
-def _hook_command() -> list:
-    binary = shutil.which("unbound-hook")
-    return [binary, "hook", "antigravity"] if binary else [sys.executable, str(HOOK_SCRIPT)]
 
 
 def _setup_hook_active() -> bool:
@@ -63,7 +57,7 @@ def main() -> None:
     if config.get("gateway_url") and not env.get("UNBOUND_GATEWAY_URL"):
         env["UNBOUND_GATEWAY_URL"] = config["gateway_url"]
     try:
-        out = subprocess.run(_hook_command(), input=stdin, capture_output=True, env=env).stdout
+        out = subprocess.run([sys.executable, str(HOOK_SCRIPT)], input=stdin, capture_output=True, env=env).stdout
     except OSError:
         out = b""
     if out.strip():

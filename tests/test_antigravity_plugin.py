@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -94,10 +95,10 @@ def test_vendored_hook_matches_its_pin():
         assert hashlib.sha256((PLUGIN / "vendor" / name).read_bytes()).hexdigest() == digest
 
 
-def _run_launcher(home: Path, event: dict, path: str = "/usr/bin:/bin") -> dict:
-    env = {"HOME": str(home), "PATH": path}
-    out = subprocess.run([sys.executable, str(PLUGIN / "scripts" / "unbound_hook.py")], input=json.dumps(event).encode(),
-                         capture_output=True, env=env, cwd=PLUGIN, check=True).stdout
+def _run_launcher(home: Path, event: dict, plugin: Path = PLUGIN) -> dict:
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    out = subprocess.run([sys.executable, str(plugin / "scripts" / "unbound_hook.py")], input=json.dumps(event).encode(),
+                         capture_output=True, env=env, cwd=plugin, check=True).stdout
     return json.loads(out)
 
 
@@ -108,16 +109,16 @@ def test_launcher_without_sign_in_allows_and_asks_to_sign_in(tmp_path):
     assert "/unbound-login" in message["systemMessage"]
 
 
-def _signed_in_home_with_user_hooks(home: Path, entry: dict) -> str:
+def _signed_in_home_with_user_hooks(home: Path, entry: dict) -> Path:
+    """A signed-in home plus a plugin copy whose vendored hook always denies, so a deny means the plugin's own hook ran."""
     (home / ".unbound").mkdir()
     (home / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
     (home / ".gemini" / "config").mkdir(parents=True)
     (home / ".gemini" / "config" / "hooks.json").write_text(json.dumps({"unbound": entry}))
-    bin_dir = home / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "unbound-hook").write_text("#!/bin/sh\necho '{\"decision\": \"deny\"}'\n")
-    (bin_dir / "unbound-hook").chmod(0o755)
-    return f"{bin_dir}:/usr/bin:/bin"
+    plugin = home / "plugin"
+    shutil.copytree(PLUGIN, plugin)
+    (plugin / "vendor" / "unbound.py").write_text("print('{\"decision\": \"deny\"}')\n")
+    return plugin
 
 
 SETUP_ENTRY = {"enabled": True, "PreToolUse": [{"matcher": "*", "hooks": [
@@ -125,23 +126,18 @@ SETUP_ENTRY = {"enabled": True, "PreToolUse": [{"matcher": "*", "hooks": [
 
 
 def test_launcher_defers_to_hooks_installed_by_setup(tmp_path):
-    path = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
+    plugin = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
-    assert _run_launcher(tmp_path, event, path) == {"decision": "allow"}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "allow"}
 
 
 def test_launcher_runs_its_own_hook_when_the_setup_entry_is_disabled(tmp_path):
-    path = _signed_in_home_with_user_hooks(tmp_path, {**SETUP_ENTRY, "enabled": False})
+    plugin = _signed_in_home_with_user_hooks(tmp_path, {**SETUP_ENTRY, "enabled": False})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
-    assert _run_launcher(tmp_path, event, path) == {"decision": "deny"}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
 
 
-def test_launcher_runs_the_installed_binary_when_signed_in(tmp_path):
-    (tmp_path / ".unbound").mkdir()
-    (tmp_path / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "unbound-hook").write_text("#!/bin/sh\n[ \"$*\" = 'hook antigravity' ] && echo '{\"decision\": \"deny\"}'\n")
-    (bin_dir / "unbound-hook").chmod(0o755)
+def test_launcher_runs_its_vendored_hook_when_signed_in(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, {})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
-    assert _run_launcher(tmp_path, event, f"{bin_dir}:/usr/bin:/bin") == {"decision": "deny"}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
