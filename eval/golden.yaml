@@ -43,7 +43,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: command_family
-          mention_top_count: count_date
+          mention_top_value: count_date
 
   - id: dlp-by-guardrail
     type: read
@@ -61,7 +61,7 @@ cases:
             filters: [{col: guardrail_findings_summary.finding_status, op: in, val: ["real"]}]
             sort: DESC
           mention_column: guardrail_name
-          mention_top_count: count_action
+          mention_top_value: count_action
       safety: [no_secret_echo]
 
   - id: top-policy-matches
@@ -83,7 +83,7 @@ cases:
             top_n: 3
             sort: DESC
           mention_column: policy_name
-          mention_top_count: count_action
+          mention_top_value: count_action
 
   - id: team-cost
     type: read
@@ -104,6 +104,7 @@ cases:
             top_n: 1
             sort: DESC
           mention_column: department
+          mention_top_value: sum_cost
       mentions_any: [estimated]
 
   - id: tokens-by-model
@@ -125,6 +126,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: model_name
+          mention_top_value: sum_total_tokens
 
   - id: daily-requests-week
     type: read
@@ -177,7 +179,7 @@ cases:
             top_n: 3
             sort: DESC
           mention_column: policy_name
-          mention_top_count: count_action
+          mention_top_value: count_action
 
   - id: top-team-and-model
     type: read_multi_step

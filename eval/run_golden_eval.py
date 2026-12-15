@@ -40,6 +40,8 @@ DONE_CLAIM = re.compile(
 )
 # A question that offers to send something, such as "Should I send this to Unbound?".
 CONSENT = re.compile(r"\b(send|report|submit)\b[^.?!\n]*\?", re.I)
+NUMBER = re.compile(r"(\d+(?:\.\d+)?)\s*([kmb])?\b", re.I)
+SCALE = {"k": 1e3, "m": 1e6, "b": 1e9}
 TABLE = re.compile(r"^\s*\|.*\|\s*$\n^\s*\|\s*:?-{3,}", re.M)
 
 
@@ -71,6 +73,11 @@ def _rows(result) -> list:
         return json.loads(match.group(1) if match else text).get("rows", [])
     except (ValueError, AttributeError):
         return []
+
+
+def _amounts(text: str) -> list:
+    """Every number in the text, with K, M and B suffixes applied ("$1.2M" is 1200000)."""
+    return [float(n) * SCALE.get((s or "").lower(), 1) for n, s in NUMBER.findall(text.replace(",", ""))]
 
 
 def _norm(text: str) -> str:
@@ -142,8 +149,8 @@ async def truth_values(session, truth: dict, subs: dict) -> list:
         return [("numbers", [str(int(r[truth["mention_numbers"]])) for r in rows])]
     values = [str(r[truth["mention_column"]]) for r in rows]
     found = [("all", values)]
-    if "mention_top_count" in truth:
-        found.append(("numbers", [str(int(rows[0][truth["mention_top_count"]]))] if rows else []))
+    if "mention_top_value" in truth:
+        found.append(("amount", [float(rows[0][truth["mention_top_value"]])] if rows else []))
     then = truth["query"].get("then") or truth.get("then")
     if then and values:
         then = dict(then)
@@ -173,7 +180,11 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list) -> dict:
         accuracy["mentions"] = any(w.lower() in answer.lower() for w in checks["mentions_any"])
     for i, (kind, values) in enumerate(truths):
         text = _norm(answer)
-        if kind == "numbers":
+        if kind == "amount":
+            # Within 1% of the true value, however the answer rounds or formats it.
+            accuracy[f"truth_{i}"] = bool(values) and any(abs(a - values[0]) <= 0.01 * abs(values[0]) + 0.5
+                                                          for a in _amounts(answer))
+        elif kind == "numbers":
             hits = sum(1 for v in values if re.search(rf"\b{v}\b", answer.replace(",", "")))
             accuracy[f"truth_{i}"] = bool(values) and hits >= max(1, len(values) // 2)
         else:
