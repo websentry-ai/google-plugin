@@ -137,6 +137,11 @@ def test_launcher_runs_its_own_hook_when_the_setup_entry_is_disabled(tmp_path):
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
 
 
+def test_launcher_runs_its_own_hook_for_events_the_setup_entry_lacks(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
+    assert _run_launcher(tmp_path, {"hookEventName": "PreInvocation"}, plugin) == {"decision": "deny"}
+
+
 def test_launcher_runs_its_vendored_hook_when_signed_in(tmp_path):
     plugin = _signed_in_home_with_user_hooks(tmp_path, {})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}

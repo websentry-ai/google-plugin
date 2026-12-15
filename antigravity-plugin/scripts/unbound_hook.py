@@ -27,9 +27,9 @@ def _allow(event_name) -> str:
     return json.dumps({"decision": "allow"} if event_name == "PreToolUse" else {})
 
 
-def _setup_hook_active() -> bool:
+def _setup_hook_covers(event_name) -> bool:
     entry = _read_json(USER_HOOKS).get("unbound")
-    return isinstance(entry, dict) and entry.get("enabled") is True and bool(entry.get("PreToolUse"))
+    return isinstance(entry, dict) and entry.get("enabled") is True and bool(entry.get(event_name))
 
 
 def main() -> None:
@@ -40,7 +40,7 @@ def main() -> None:
         event_name = None
 
     # Setup or MDM already runs our hook from the user's hooks.json; running it here too would count every event twice.
-    if _setup_hook_active():
+    if _setup_hook_covers(event_name):
         print(_allow(event_name))
         return
 

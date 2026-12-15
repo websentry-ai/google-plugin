@@ -30,7 +30,7 @@ edits, MCP calls and prompts against the organization's policies, and sends each
 
 For each event, `scripts/unbound_hook.py` does one of these:
 
-1. If `~/.gemini/config/hooks.json` already has an enabled `unbound` entry with hooks (setup script or MDM), it allows the event and
+1. If `~/.gemini/config/hooks.json` already has an enabled `unbound` entry with a hook for this event (setup script or MDM), it allows the event and
    lets that entry run, so no event is counted twice.
 2. If the machine isn't signed in, it allows the event. At the start of each conversation it tells the user to run
    `/unbound-login`.
