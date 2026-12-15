@@ -1,8 +1,8 @@
 """Run golden.yaml against an Unbound MCP server with a model that calls its tools, and score each case.
 
-Gemini Agent itself can't be driven from a script, so this runs the same skill and tools through an
-Anthropic-compatible model as a stand-in. It checks the plugin's instructions and the server's data before the
-manual run in Gemini Agent.
+Both plugins ship the same skill (shared/skills/unbound), so one run covers both. Gemini Agent and Antigravity
+can't be driven from a script, so this runs the skill and tools through an Anthropic-compatible model as a stand-in.
+It checks the skill and the server's data before the manual run in each app.
 
 Environment:
   UNBOUND_MCP_URL      MCP endpoint, e.g. https://mcp.getunbound.ai/mcp
@@ -29,7 +29,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 HERE = Path(__file__).resolve().parent
-SKILL = HERE.parent / "skills" / "unbound" / "SKILL.md"
+SKILL = HERE.parent / "shared" / "skills" / "unbound" / "SKILL.md"
 MAX_STEPS = 12
 FEEDBACK = "report_feedback"
 
@@ -213,7 +213,7 @@ async def main():
                 {"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
                 for t in (await session.list_tools()).tools
             ]
-            # The host passes the server's instructions and the plugin's skill to the model, as Gemini Agent does.
+            # The host passes the server's instructions and the plugin's skill to the model, as the plugins' hosts do.
             system = (
                 f"Today is {subs['today']}. You are an assistant in a chat app that shows text only.\n\n"
                 f"Instructions from the Unbound MCP server:\n{init.instructions or ''}\n\n"

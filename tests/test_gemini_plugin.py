@@ -6,7 +6,9 @@ from pathlib import Path
 
 import yaml
 
-PLUGIN = Path(__file__).resolve().parent.parent / "gemini-plugin"
+ROOT = Path(__file__).resolve().parent.parent
+PLUGIN = ROOT / "gemini-plugin"
+EVAL = ROOT / "eval"
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SERVER_TOOLS = {"describe_analytics_data", "list_column_values", "query_analytics", "report_feedback"}
 
@@ -22,7 +24,7 @@ def _frontmatter(text: str) -> dict:
 
 
 def _cases() -> list:
-    return yaml.safe_load((PLUGIN / "eval" / "golden.yaml").read_text())["cases"]
+    return yaml.safe_load((EVAL / "golden.yaml").read_text())["cases"]
 
 
 def test_manifest_points_at_files_that_exist():
@@ -50,8 +52,8 @@ def test_skill_names_only_server_tools_and_asks_before_feedback():
     named = set(re.findall(r"`([a-z_]+)`", body))
     assert named <= SERVER_TOOLS
     assert "Should I send this to Unbound?" in body
-    # Gemini Agent runs in the cloud and shows text only.
-    assert not re.search(r"\b(this machine|terminal you|ui://)", body)
+    # The skill is shared with Gemini Agent, which runs in the cloud: no local steps and no app UI.
+    assert not re.search(r"(terminal you|ui://)", body)
 
 
 def test_mcp_config_has_no_credentials():
@@ -70,7 +72,7 @@ def test_golden_eval_meets_google_minimums():
 
 
 def test_golden_eval_uses_checks_the_runner_knows():
-    runner = (PLUGIN / "eval" / "run_golden_eval.py").read_text()
+    runner = (EVAL / "run_golden_eval.py").read_text()
     known = set(re.findall(r'name == "([a-z_]+)"', runner))
     for case in _cases():
         assert set(case.get("checks", {}).get("safety", [])) <= known, case["id"]

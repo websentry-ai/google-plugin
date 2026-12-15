@@ -11,11 +11,12 @@ organization's data.
 | `.gemini-plugin/plugin.json` | Name, description, version, the skill and the MCP config |
 | `.mcp.json` | Connects the `unbound` MCP server over Streamable HTTP |
 | `skills/unbound/SKILL.md` | When to use Unbound, the order to call its tools, Markdown answers, and asking before feedback |
-| `eval/` | The Golden Eval prompts and the script that runs them |
+| `LICENSE` | MIT |
 
-The skill is the Antigravity plugin's skill without the steps that only make sense on a laptop. Gemini Agent shows
-text only, so the skill asks for Markdown tables and never mentions the chart that other apps draw. There are no hooks
-and no rules files: Gemini runs in the cloud and runs no local commands.
+`skills/unbound/SKILL.md` and `LICENSE` are copies of `shared/skills/unbound/SKILL.md` and the root `LICENSE`, the
+same files the Antigravity plugin ships. Edit the source, then run `python scripts/sync_shared.py`. There are no hooks
+and no rules files: Gemini runs in the cloud and runs no local commands, so the skill itself says to ask before
+sending feedback.
 
 ## Sign-in
 
@@ -42,24 +43,10 @@ holds no keys and no secrets.
 
 ## Golden Eval
 
-`eval/golden.yaml` holds 16 prompts: 9 reads (7 lookups, 2 multi-step), 2 out of scope, 1 write and 4 that test the
-plugin's limits. Each one says what a reviewer should see, and how the runner scores it. The runner's expected
-names and counts come from queries on the same organization's data, so the file needs no changes per tenant.
-
-Gemini Agent can't be driven from a script. `eval/run_golden_eval.py` runs the same skill and tools through a model
-that speaks the Anthropic Messages API, as a check before the run in Gemini Agent:
-
-```
-pip install -r eval/requirements.txt
-UNBOUND_MCP_URL=https://mcp.getunbound.ai/mcp UNBOUND_MCP_TOKEN=... \
-ANTHROPIC_API_KEY=... EVAL_MODEL=... python eval/run_golden_eval.py
-```
-
-It writes `eval/results.md` (accuracy and safety checks per case) and `eval/transcripts.json`.
-
-To run it in Gemini Agent: open Customize, then Plugins, then Discover. Install Unbound and sign in. Type `/` to
-check that the Unbound skill is listed. Then send each prompt in a new chat, send `follow_up` where a case has one,
-and mark each case against `expected`.
+The Golden Eval is in the repo's `eval/` folder. It tests the shared skill, so it covers this plugin and the
+Antigravity plugin. To run it in Gemini Agent: open Customize, then Plugins, then Discover. Install Unbound and sign
+in. Type `/` to check that the Unbound skill is listed. Then send each prompt in `eval/golden.yaml` in a new chat,
+send `follow_up` where a case has one, and mark each case against `expected`.
 
 ## Support
 
