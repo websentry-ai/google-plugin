@@ -52,7 +52,8 @@ def main() -> None:
     config = _read_json(UNBOUND_CONFIG)
     if not (os.environ.get("UNBOUND_DEVICE_TOKEN") or config.get("device_token")):
         if event_name == "SessionStart":
-            print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": SIGN_IN_TEXT}}]}))
+            # agy shows an errorMessage on screen as a warning; a systemMessage would reach the model only.
+            print(json.dumps({"injectSteps": [{"errorMessage": {"userMessage": SIGN_IN_TEXT}}]}))
         else:
             print(_allow(event_name))
         return

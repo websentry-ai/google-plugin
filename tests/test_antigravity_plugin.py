@@ -108,10 +108,10 @@ def _run_launcher(home: Path, event: dict, plugin: Path = PLUGIN) -> dict:
 def test_launcher_without_sign_in_allows_and_asks_to_sign_in(tmp_path):
     assert _run_launcher(tmp_path, {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}) == {
         "decision": "allow"}
-    message = _run_launcher(tmp_path, {"hookEventName": "SessionStart"})["injectSteps"][0]["systemMessage"]
-    assert "/unbound-login" in message["systemMessage"]
-    # agy 1.5.27 crashes on a metadata field here, so the notice is the text alone.
-    assert set(message) == {"systemMessage"}
+    steps = _run_launcher(tmp_path, {"hookEventName": "SessionStart"})["injectSteps"]
+    # agy 1.5.27 shows only errorMessage on screen; a systemMessage reaches the model alone.
+    assert steps == [{"errorMessage": {"userMessage": steps[0]["errorMessage"]["userMessage"]}}]
+    assert "/unbound-login" in steps[0]["errorMessage"]["userMessage"]
 
 
 def test_plugin_hook_name_differs_from_setups():
