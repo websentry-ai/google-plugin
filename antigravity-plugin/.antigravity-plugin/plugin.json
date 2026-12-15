@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "unbound",
+  "displayName": "Unbound",
+  "description": "Ask about your organization's AI coding agents in plain words: risky commands and MCP tool calls, DLP findings, policies, and AI usage and cost.",
+  "version": "0.1.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Which high-risk commands did our coding agents run this week?",
+    "What did DLP catch in the last 30 days, by team?",
+    "Which of our tool policies matched the most this month?"
+  ],
+  "author": {
+    "name": "Unbound Security",
+    "email": "support@unboundsecurity.ai",
+    "url": "https://getunbound.ai"
+  },
+  "homepage": "https://getunbound.ai",
+  "license": "MIT",
+  "keywords": ["security", "governance", "dlp", "ai-usage", "coding-agents", "mcp"]
+}

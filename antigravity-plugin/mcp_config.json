@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "unbound": {
+      "url": "https://mcp.getunbound.ai/mcp",
+      "tools": {
+        "describe_analytics_data": { "eager": true },
+        "list_column_values": { "eager": true },
+        "query_analytics": { "eager": true },
+        "report_feedback": { "eager": true }
+      }
+    }
+  }
+}
