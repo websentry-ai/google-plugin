@@ -163,6 +163,15 @@ def test_launcher_runs_its_own_hook_when_the_setup_entry_is_not_setups_hook(tmp_
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
 
 
+def test_launcher_defers_on_non_tool_events_setup_writes_as_a_flat_list(tmp_path):
+    # Setup writes PreInvocation, Stop and SessionStart as a flat handler list, not matcher groups.
+    entry = {"enabled": True, "PreInvocation": [SETUP_ENTRY["PreToolUse"][0]["hooks"][0]]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    (tmp_path / ".gemini" / "antigravity-hooks").mkdir()
+    (tmp_path / ".gemini" / "antigravity-hooks" / "unbound.py").write_text("")
+    assert _run_launcher(tmp_path, {"hookEventName": "PreInvocation"}, plugin) == {}
+
+
 def test_launcher_runs_its_own_hook_when_the_setup_entry_is_disabled(tmp_path):
     plugin = _signed_in_home_with_user_hooks(tmp_path, {**SETUP_ENTRY, "enabled": False})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}

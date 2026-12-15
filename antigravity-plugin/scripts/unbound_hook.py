@@ -35,11 +35,11 @@ def _setup_hook_covers(event_name) -> bool:
     # Only setup's own hook file counts, so any other entry named unbound can't switch the plugin's checks off.
     if not SETUP_HOOK.is_file():
         return False
-    groups = [g for g in entry[event_name] if isinstance(g, dict)]
+    items = [i for i in entry[event_name] if isinstance(i, dict)]
+    # Tool events take matcher groups that must match every tool; the rest take a flat handler list.
     if event_name in ("PreToolUse", "PostToolUse"):
-        groups = [g for g in groups if g.get("matcher") == "*"]
-    return any(isinstance(h, dict) and "antigravity-hooks/unbound.py" in str(h.get("command", ""))
-               for g in groups for h in (g.get("hooks") or []))
+        items = [h for g in items if g.get("matcher") == "*" for h in (g.get("hooks") or [])]
+    return any(isinstance(h, dict) and "antigravity-hooks/unbound.py" in str(h.get("command", "")) for h in items)
 
 
 def main() -> None:
