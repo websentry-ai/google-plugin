@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Signs this machine in to Unbound with the same browser login as Unbound's Antigravity setup script.
+
+  python3 login.py [--domain gateway.getunbound.ai] [--backend-url URL] [--gateway-url URL]
+"""
+
+import argparse
+import importlib.util
+import sys
+from pathlib import Path
+
+VENDOR = Path(__file__).resolve().parent.parent.parent / "vendor"
+
+
+def _load_setup():
+    spec = importlib.util.spec_from_file_location("unbound_setup", VENDOR / "setup.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--domain", default="gateway.getunbound.ai")
+    parser.add_argument("--backend-url", default="https://backend.getunbound.ai")
+    parser.add_argument("--gateway-url", default="https://api.getunbound.ai")
+    args = parser.parse_args()
+
+    setup = _load_setup()
+    frontend_url = setup.normalize_url(args.domain)
+    backend_url = setup.normalize_url(args.backend_url)
+    gateway_url = setup.normalize_url(args.gateway_url)
+
+    response = setup.run_callback_server(frontend_url)
+    query = (response or {}).get("query") or {}
+    api_key = query.get("api_key")
+    if not api_key:
+        print(f"Sign-in failed: {query.get('error', 'no key came back')[:200]}")
+        return 1
+
+    urls = {"base_url": backend_url, "gateway_url": gateway_url, "frontend_url": frontend_url}
+    if not setup.write_unbound_config(api_key, urls=urls):
+        print("Could not write ~/.unbound/config.json")
+        return 1
+    setup.notify_setup_complete(api_key, "antigravity", backend_url=backend_url,
+                                serial_number=setup.get_device_identifier(),
+                                hook_hash=setup.hook_script_hash(VENDOR / "unbound.py"), install_mode="user")
+    print("Signed in to Unbound. Unbound's checks start with the next tool call.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

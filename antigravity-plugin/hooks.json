@@ -1,0 +1,19 @@
+{
+  "unbound": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "python3 ./scripts/unbound_hook.py", "timeout": 15000 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "python3 ./scripts/unbound_hook.py", "timeout": 60 }]
+      }
+    ],
+    "PreInvocation": [{ "type": "command", "command": "python3 ./scripts/unbound_hook.py", "timeout": 60 }],
+    "Stop": [{ "type": "command", "command": "python3 ./scripts/unbound_hook.py", "timeout": 60 }],
+    "SessionStart": [{ "type": "command", "command": "python3 ./scripts/unbound_hook.py", "timeout": 60 }]
+  }
+}

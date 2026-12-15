@@ -1,7 +1,10 @@
-"""The Antigravity plugin bundle follows Antigravity's plugin rules and names only Unbound's MCP tools."""
+"""The Antigravity plugin bundle follows Antigravity's plugin rules, names only Unbound's MCP tools and runs Unbound's hooks."""
 
+import hashlib
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -70,3 +73,60 @@ def test_mcp_config_marks_every_server_tool_eager():
     assert not {"headers", "variables", "env"} & set(server)
     assert all(tool == {"eager": True} for tool in server["tools"].values())
     assert set(server["tools"]) == SERVER_TOOLS
+
+
+HOOK_EVENTS = {"PreToolUse", "PostToolUse", "PreInvocation", "Stop", "SessionStart"}
+LAUNCHER = "python3 ./scripts/unbound_hook.py"
+
+
+def test_hooks_json_runs_the_launcher_on_every_event():
+    entry = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]
+    assert set(entry) == HOOK_EVENTS
+    for event, groups in entry.items():
+        handlers = groups[0]["hooks"] if event in {"PreToolUse", "PostToolUse"} else groups
+        assert [h["command"] for h in handlers] == [LAUNCHER]
+
+
+def test_vendored_hook_matches_its_pin():
+    pin = json.loads((PLUGIN / "vendor" / "UPSTREAM.json").read_text())
+    assert re.fullmatch(r"[0-9a-f]{40}", pin["commit"])
+    for name, digest in pin["sha256"].items():
+        assert hashlib.sha256((PLUGIN / "vendor" / name).read_bytes()).hexdigest() == digest
+
+
+def _run_launcher(home: Path, event: dict, path: str = "/usr/bin:/bin") -> dict:
+    env = {"HOME": str(home), "PATH": path}
+    out = subprocess.run([sys.executable, str(PLUGIN / "scripts" / "unbound_hook.py")], input=json.dumps(event).encode(),
+                         capture_output=True, env=env, cwd=PLUGIN, check=True).stdout
+    return json.loads(out)
+
+
+def test_launcher_without_sign_in_allows_and_asks_to_sign_in(tmp_path):
+    assert _run_launcher(tmp_path, {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}) == {
+        "decision": "allow"}
+    message = _run_launcher(tmp_path, {"hookEventName": "SessionStart"})["injectSteps"][0]["systemMessage"]
+    assert "/unbound-login" in message["systemMessage"]
+
+
+def test_launcher_defers_to_hooks_installed_by_setup(tmp_path):
+    (tmp_path / ".unbound").mkdir()
+    (tmp_path / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
+    (tmp_path / ".gemini" / "config").mkdir(parents=True)
+    (tmp_path / ".gemini" / "config" / "hooks.json").write_text(json.dumps({"unbound": {"enabled": True}}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "unbound-hook").write_text("#!/bin/sh\necho '{\"decision\": \"deny\"}'\n")
+    (bin_dir / "unbound-hook").chmod(0o755)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, f"{bin_dir}:/usr/bin:/bin") == {"decision": "allow"}
+
+
+def test_launcher_runs_the_installed_binary_when_signed_in(tmp_path):
+    (tmp_path / ".unbound").mkdir()
+    (tmp_path / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "unbound-hook").write_text("#!/bin/sh\n[ \"$*\" = 'hook antigravity' ] && echo '{\"decision\": \"deny\"}'\n")
+    (bin_dir / "unbound-hook").chmod(0o755)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, f"{bin_dir}:/usr/bin:/bin") == {"decision": "deny"}

@@ -18,6 +18,8 @@ jobs:
           python-version: "3.12"
       - run: pip install "pytest==8.*" "pyyaml==6.*"
       - run: pytest -q
+      - name: Check the vendored hook against its pinned setup commit
+        run: python3 scripts/sync_hooks.py --check
   validate:
     runs-on: ubuntu-latest
     steps:

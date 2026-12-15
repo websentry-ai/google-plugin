@@ -12,12 +12,41 @@ only your own organization's data.
 | `mcp_config.json` | Connects the `unbound` MCP server and marks its 4 tools eager |
 | `skills/unbound/SKILL.md` | When to use Unbound, when not to, and the order to call its tools |
 | `rules/ask-before-feedback.md` | Always-on rule: ask the user before sending feedback to Unbound |
+| `hooks.json` | Runs Unbound's hook on `PreToolUse`, `PostToolUse`, `PreInvocation`, `Stop` and `SessionStart` |
+| `scripts/unbound_hook.py` | Picks which hook runs for each event (see Hooks) |
+| `skills/unbound-login/` | `/unbound-login`: signs this machine in to Unbound in the browser |
+| `vendor/` | `unbound.py` and `setup.py` from `websentry-ai/setup`, pinned in `vendor/UPSTREAM.json` |
 | `assets/logo.svg` | The Unbound mark, square, with padding |
 
 ## Sign-in
 
 When Antigravity connects, it registers itself with Unbound's OAuth server and opens the Unbound console in the
 browser. Allow the connection there, and Antigravity gets its token. The plugin holds no keys and no secrets.
+
+## Hooks
+
+The plugin runs the same hook as Unbound's Antigravity setup script. It checks terminal commands, file reads and
+edits, MCP calls and prompts against the organization's policies, and sends each event to the Unbound dashboard.
+
+For each event, `scripts/unbound_hook.py` does one of these:
+
+1. If `~/.gemini/config/hooks.json` already has an `unbound` entry (setup script or MDM), it allows the event and
+   lets that entry run, so no event is counted twice.
+2. If the machine isn't signed in, it allows the event. At the start of each conversation it tells the user to run
+   `/unbound-login`.
+3. If the `unbound-hook` binary is on `PATH`, it runs `unbound-hook hook antigravity`.
+4. Otherwise it runs `vendor/unbound.py`.
+
+The hook needs Python 3 and curl. It fails open when Unbound can't be reached, and a user can turn the plugin off,
+so treat it as a trial path, not enforcement. For enforcement, install the hooks through MDM.
+
+`vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day and opens
+a PR that copies the new files, records their SHA-256 and bumps the plugin version. To sync by hand:
+
+```bash
+python3 scripts/sync_hooks.py           # newest commit on setup's main
+python3 scripts/sync_hooks.py --check   # vendored files match the pinned commit
+```
 
 ## Feedback
 
@@ -42,7 +71,8 @@ to the model on every turn, so it can call the tool directly, at the cost of mor
 ## Checks
 
 `tests/test_antigravity_plugin.py` checks the manifest, the skill, the rules and `mcp_config.json`, and that `mcp_config.json`
-names exactly the server's 4 tools. Before a release, also run Antigravity's own validator:
+names exactly the server's 4 tools. It also runs the hook launcher and checks the vendored files against
+their pinned SHA-256. Before a release, also run Antigravity's own validator:
 
 ```bash
 agy plugin validate --strict ./antigravity-plugin
