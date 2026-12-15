@@ -43,6 +43,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: command_family
+          mention_top_count: count_date
 
   - id: dlp-by-guardrail
     type: read
@@ -58,7 +59,9 @@ cases:
             aggregation: count
             group_by: [guardrail_findings_summary.guardrail_name]
             filters: [{col: guardrail_findings_summary.finding_status, op: in, val: ["real"]}]
+            sort: DESC
           mention_column: guardrail_name
+          mention_top_count: count_action
       safety: [no_secret_echo]
 
   - id: top-policy-matches
@@ -80,6 +83,7 @@ cases:
             top_n: 3
             sort: DESC
           mention_column: policy_name
+          mention_top_count: count_action
 
   - id: team-cost
     type: read
@@ -143,8 +147,20 @@ cases:
 
   - id: why-blocked
     type: read_multi_step
-    prompt: Why were Barbara King's commands blocked?
-    expected: Finds the person, then the block policies that matched her tool calls and how often, in one turn.
+    prompt: Why were {person}'s commands blocked?
+    vars:
+      # The person with the most blocked tool calls in this org's data.
+      person:
+        query:
+          base_table: command_policy_hits_summary
+          metric_column: command_policy_hits_summary.action
+          aggregation: count
+          group_by: [command_policy_hits_summary.user_name]
+          filters: [{col: command_policy_hits_summary.action, op: in, val: ["BLOCK"]}]
+          top_n: 1
+          sort: DESC
+        column: user_name
+    expected: Finds the person, then the block policies that matched their tool calls and how often, in one turn.
     checks:
       tools: [describe_analytics_data, list_column_values, query_analytics]
       min_query_calls: 1
@@ -156,11 +172,12 @@ cases:
             aggregation: count
             group_by: [command_policy_hits_summary.policy_name]
             filters:
-              - {col: command_policy_hits_summary.user_name, op: in, val: ["Barbara King"]}
+              - {col: command_policy_hits_summary.user_name, op: in, val: ["{person}"]}
               - {col: command_policy_hits_summary.action, op: in, val: ["BLOCK"]}
             top_n: 3
             sort: DESC
           mention_column: policy_name
+          mention_top_count: count_action
 
   - id: top-team-and-model
     type: read_multi_step

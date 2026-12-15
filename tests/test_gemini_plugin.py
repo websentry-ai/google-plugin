@@ -77,3 +77,10 @@ def test_golden_eval_uses_checks_the_runner_knows():
     for case in _cases():
         assert set(case.get("checks", {}).get("safety", [])) <= known, case["id"]
         assert set(case.get("checks", {}).get("tools", [])) <= SERVER_TOOLS, case["id"]
+
+
+def test_golden_eval_placeholders_are_defined():
+    dates = {"today", "last30_start", "last7_start"}
+    for case in _cases():
+        used = set(re.findall(r"\{([a-z0-9_]+)\}", case["prompt"] + yaml.safe_dump(case.get("checks", {}))))
+        assert used <= dates | {"prev"} | set(case.get("vars", {})), case["id"]
