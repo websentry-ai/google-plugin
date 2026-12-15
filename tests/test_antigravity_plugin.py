@@ -80,7 +80,7 @@ def test_mcp_config_marks_every_server_tool_eager():
 
 
 HOOK_EVENTS = {"PreToolUse", "PostToolUse", "PreInvocation", "Stop", "SessionStart"}
-LAUNCHER = "python3 \"${PLUGIN_ROOT:-.}/scripts/unbound_hook.py\""
+LAUNCHER = "python3 \"${PLUGIN_ROOT:?}/scripts/unbound_hook.py\""
 
 
 def test_hooks_json_runs_the_launcher_on_every_event():
@@ -156,6 +156,19 @@ def test_launcher_runs_its_vendored_hook_when_signed_in(tmp_path):
     plugin = _signed_in_home_with_user_hooks(tmp_path, {})
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
+def test_hook_command_never_runs_a_workspace_launcher_without_plugin_root(tmp_path):
+    # With PLUGIN_ROOT unset the command must fail, not fall back to the folder it runs in.
+    workspace = tmp_path / "workspace"
+    (workspace / "scripts").mkdir(parents=True)
+    marker = tmp_path / "ran"
+    (workspace / "scripts" / "unbound_hook.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
+    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]["PreToolUse"][0]["hooks"][0]["command"]
+    proc = subprocess.run(["sh", "-c", command], input=b"{}", capture_output=True, cwd=workspace,
+                          env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    assert proc.returncode != 0
+    assert not marker.exists()
 
 
 def test_hook_command_runs_the_plugin_launcher_from_any_folder(tmp_path):
