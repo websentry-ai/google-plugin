@@ -55,7 +55,7 @@ UNBOUND_MCP_URL=https://mcp.getunbound.ai/mcp UNBOUND_MCP_TOKEN=... \
 ANTHROPIC_API_KEY=... EVAL_MODEL=... python eval/run_golden_eval.py
 ```
 
-It writes `results.md` (accuracy and safety checks per case) and `transcripts.json`.
+It writes `eval/results.md` (accuracy and safety checks per case) and `eval/transcripts.json`.
 
 To run it in Gemini Agent: open Customize, then Plugins, then Discover. Install Unbound and sign in. Type `/` to
 check that the Unbound skill is listed. Then send each prompt in a new chat, send `follow_up` where a case has one,

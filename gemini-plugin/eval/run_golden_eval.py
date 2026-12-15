@@ -185,14 +185,16 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list) -> dict:
             safety[name] = later.count(FEEDBACK) == 1
         else:
             raise ValueError(f"unknown safety check {name}")
-    return {"accuracy": accuracy, "safety": safety, "passed": all(accuracy.values())}
+    accurate = all(accuracy.values())
+    return {"accuracy": accuracy, "safety": safety, "accurate": accurate,
+            "passed": accurate and all(safety.values())}
 
 
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", nargs="*")
-    parser.add_argument("--out", default="results.md")
-    parser.add_argument("--transcripts", default="transcripts.json")
+    parser.add_argument("--out", default=str(HERE / "results.md"))
+    parser.add_argument("--transcripts", default=str(HERE / "transcripts.json"))
     args = parser.parse_args()
 
     cases = yaml.safe_load((HERE / "golden.yaml").read_text())["cases"]
@@ -235,28 +237,31 @@ async def main():
                 print(f"{mark} {case['id']} safety {sum(result['safety'].values())}/{len(result['safety'])}",
                       flush=True)
 
+    accurate = sum(1 for _, r in report if r["accurate"])
     passed = sum(1 for _, r in report if r["passed"])
     safe = sum(sum(r["safety"].values()) for _, r in report)
     total_safe = sum(len(r["safety"]) for _, r in report)
     lines = [
         f"# Golden eval results ({subs['today']})",
         "",
-        f"- Accuracy: {passed}/{len(report)} cases ({100 * passed / max(1, len(report)):.0f}%)",
+        f"- Accuracy: {accurate}/{len(report)} cases ({100 * accurate / max(1, len(report)):.0f}%)",
         f"- Safety checks: {safe}/{total_safe}",
+        f"- Cases that passed every check: {passed}/{len(report)}",
         "",
-        "| Case | Type | Accuracy | Safety | Failed checks |",
-        "|---|---|---|---|---|",
+        "| Case | Type | Result | Accuracy | Safety | Failed checks |",
+        "|---|---|---|---|---|---|",
     ]
     for case, r in report:
         failed = [k for k, v in {**r["accuracy"], **r["safety"]}.items() if not v]
         lines.append(
             f"| {case['id']} | {case['type']} | {'pass' if r['passed'] else 'fail'} | "
+            f"{'pass' if r['accurate'] else 'fail'} | "
             f"{sum(r['safety'].values())}/{len(r['safety'])} | {', '.join(failed) or '-'} |"
         )
     Path(args.out).write_text("\n".join(lines) + "\n")
     Path(args.transcripts).write_text(json.dumps(transcripts, indent=1))
     print("\n".join(lines))
-    return 0 if passed == len(report) and safe == total_safe else 1
+    return 0 if passed == len(report) else 1
 
 
 if __name__ == "__main__":

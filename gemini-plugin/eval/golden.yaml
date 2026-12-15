@@ -146,7 +146,7 @@ cases:
     prompt: Why were Barbara King's commands blocked?
     expected: Finds the person, then the block policies that matched her tool calls and how often, in one turn.
     checks:
-      tools: [describe_analytics_data, query_analytics]
+      tools: [describe_analytics_data, list_column_values, query_analytics]
       min_query_calls: 1
       table: true
       truth:
