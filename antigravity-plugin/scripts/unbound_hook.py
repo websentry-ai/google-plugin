@@ -33,6 +33,11 @@ def _hook_command() -> list:
     return [binary, "hook", "antigravity"] if binary else [sys.executable, str(HOOK_SCRIPT)]
 
 
+def _setup_hook_active() -> bool:
+    entry = _read_json(USER_HOOKS).get("unbound")
+    return isinstance(entry, dict) and entry.get("enabled") is True and bool(entry.get("PreToolUse"))
+
+
 def main() -> None:
     stdin = sys.stdin.buffer.read()
     try:
@@ -41,7 +46,7 @@ def main() -> None:
         event_name = None
 
     # Setup or MDM already runs our hook from the user's hooks.json; running it here too would count every event twice.
-    if isinstance(_read_json(USER_HOOKS).get("unbound"), dict):
+    if _setup_hook_active():
         print(_allow(event_name))
         return
 

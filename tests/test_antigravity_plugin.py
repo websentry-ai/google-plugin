@@ -108,17 +108,32 @@ def test_launcher_without_sign_in_allows_and_asks_to_sign_in(tmp_path):
     assert "/unbound-login" in message["systemMessage"]
 
 
-def test_launcher_defers_to_hooks_installed_by_setup(tmp_path):
-    (tmp_path / ".unbound").mkdir()
-    (tmp_path / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
-    (tmp_path / ".gemini" / "config").mkdir(parents=True)
-    (tmp_path / ".gemini" / "config" / "hooks.json").write_text(json.dumps({"unbound": {"enabled": True}}))
-    bin_dir = tmp_path / "bin"
+def _signed_in_home_with_user_hooks(home: Path, entry: dict) -> str:
+    (home / ".unbound").mkdir()
+    (home / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
+    (home / ".gemini" / "config").mkdir(parents=True)
+    (home / ".gemini" / "config" / "hooks.json").write_text(json.dumps({"unbound": entry}))
+    bin_dir = home / "bin"
     bin_dir.mkdir()
     (bin_dir / "unbound-hook").write_text("#!/bin/sh\necho '{\"decision\": \"deny\"}'\n")
     (bin_dir / "unbound-hook").chmod(0o755)
+    return f"{bin_dir}:/usr/bin:/bin"
+
+
+SETUP_ENTRY = {"enabled": True, "PreToolUse": [{"matcher": "*", "hooks": [
+    {"type": "command", "command": "python3 ~/.gemini/antigravity-hooks/unbound.py", "timeout": 15000}]}]}
+
+
+def test_launcher_defers_to_hooks_installed_by_setup(tmp_path):
+    path = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
-    assert _run_launcher(tmp_path, event, f"{bin_dir}:/usr/bin:/bin") == {"decision": "allow"}
+    assert _run_launcher(tmp_path, event, path) == {"decision": "allow"}
+
+
+def test_launcher_runs_its_own_hook_when_the_setup_entry_is_disabled(tmp_path):
+    path = _signed_in_home_with_user_hooks(tmp_path, {**SETUP_ENTRY, "enabled": False})
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, path) == {"decision": "deny"}
 
 
 def test_launcher_runs_the_installed_binary_when_signed_in(tmp_path):
