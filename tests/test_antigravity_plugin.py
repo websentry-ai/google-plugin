@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 import yaml
 
 PLUGIN = Path(__file__).resolve().parent.parent / "antigravity-plugin"
@@ -174,8 +175,8 @@ def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
     # The agent runs login.py in the background, so its stdout is a pipe; the link must arrive while it waits.
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
     login = PLUGIN / "skills" / "unbound-login" / "login.py"
-    proc = subprocess.Popen([sys.executable, str(login), "--domain", "http://localhost:3000"], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, env=env, bufsize=0)
+    proc = subprocess.Popen([sys.executable, str(login), "--domain", "http://localhost:3000", "--allow-custom-domain"],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, bufsize=0)
     try:
         lines = []
         deadline = time.monotonic() + 10
@@ -186,6 +187,23 @@ def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
     finally:
         proc.kill()
         proc.wait()
+
+
+@pytest.mark.parametrize("args", [
+    ["--domain", "http://localhost:3000"],
+    ["--domain", "console.example.com"],
+    ["--domain", "getunbound.ai.example.com"],
+    ["--backend-url", "https://backend.example.com"],
+    ["--gateway-url", "http://api.getunbound.ai"],
+])
+def test_login_refuses_addresses_outside_getunbound_ai(tmp_path, args):
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
+    login = PLUGIN / "skills" / "unbound-login" / "login.py"
+    proc = subprocess.run([sys.executable, str(login), *args], capture_output=True, text=True, env=env, timeout=10)
+    assert proc.returncode == 1
+    assert "--allow-custom-domain" in proc.stdout
+    assert "api-key-callback" not in proc.stdout
+    assert not (tmp_path / ".unbound").exists()
 
 
 def test_launcher_runs_its_own_hook_when_the_setup_matcher_has_no_hooks(tmp_path):

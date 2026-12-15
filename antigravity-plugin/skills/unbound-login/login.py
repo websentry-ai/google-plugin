@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Signs this machine in to Unbound with the same browser login as Unbound's Antigravity setup script.
 
-  python3 login.py [--domain gateway.getunbound.ai] [--backend-url URL] [--gateway-url URL]
+  python3 login.py [--domain gateway.getunbound.ai] [--backend-url URL] [--gateway-url URL] [--allow-custom-domain]
+
+All three addresses must be https on getunbound.ai unless --allow-custom-domain is given.
 """
 
 import argparse
 import importlib.util
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 VENDOR = Path(__file__).resolve().parent.parent.parent / "vendor"
 
@@ -19,6 +22,12 @@ def _load_setup():
     return module
 
 
+def _is_unbound_url(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (host == "getunbound.ai" or host.endswith(".getunbound.ai"))
+
+
 def main() -> int:
     # The agent runs this in the background with stdout on a pipe; flush each line so the sign-in link shows at once.
     sys.stdout.reconfigure(line_buffering=True)
@@ -26,12 +35,19 @@ def main() -> int:
     parser.add_argument("--domain", default="gateway.getunbound.ai")
     parser.add_argument("--backend-url", default="https://backend.getunbound.ai")
     parser.add_argument("--gateway-url", default="https://api.getunbound.ai")
+    parser.add_argument("--allow-custom-domain", action="store_true",
+                        help="Allow addresses outside getunbound.ai, such as a local or self-hosted console")
     args = parser.parse_args()
 
     setup = _load_setup()
     frontend_url = setup.normalize_url(args.domain)
     backend_url = setup.normalize_url(args.backend_url)
     gateway_url = setup.normalize_url(args.gateway_url)
+    outside = [url for url in (frontend_url, backend_url, gateway_url) if not _is_unbound_url(url)]
+    if outside and not args.allow_custom_domain:
+        print(f"Not signing in: only https getunbound.ai addresses are allowed, not {', '.join(outside)}. "
+              "Add --allow-custom-domain to use them.")
+        return 1
 
     response = setup.run_callback_server(frontend_url)
     query = (response or {}).get("query") or {}
