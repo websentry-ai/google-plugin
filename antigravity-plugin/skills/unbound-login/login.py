@@ -8,7 +8,9 @@ All three addresses must be https on getunbound.ai unless --allow-custom-domain 
 
 import argparse
 import importlib.util
+import os
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -20,6 +22,19 @@ def _load_setup():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _can_write_unbound_dir() -> bool:
+    # Antigravity's terminal sandbox hides the home folder, so the sign-in could never be saved there.
+    folder = Path.home() / ".unbound"
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        fd, probe = tempfile.mkstemp(dir=folder)
+        os.close(fd)
+        os.unlink(probe)
+        return True
+    except OSError:
+        return False
 
 
 def _is_unbound_url(url: str) -> bool:
@@ -47,6 +62,11 @@ def main() -> int:
     if outside and not args.allow_custom_domain:
         print(f"Not signing in: only https getunbound.ai addresses are allowed, not {', '.join(outside)}. "
               "Add --allow-custom-domain to use them.")
+        return 1
+
+    if not _can_write_unbound_dir():
+        print("Not signing in: this command can't write ~/.unbound, so the sign-in couldn't be saved. "
+              "Run it again outside the terminal sandbox.")
         return 1
 
     response = setup.run_callback_server(frontend_url)

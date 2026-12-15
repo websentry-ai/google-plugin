@@ -84,7 +84,7 @@ LAUNCHER = "python3 \"${PLUGIN_ROOT:?}/scripts/unbound_hook.py\""
 
 
 def test_hooks_json_runs_the_launcher_on_every_event():
-    entry = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]
+    entry = json.loads((PLUGIN / "hooks.json").read_text())["unbound-plugin"]
     assert set(entry) == HOOK_EVENTS
     for event, groups in entry.items():
         handlers = groups[0]["hooks"] if event in {"PreToolUse", "PostToolUse"} else groups
@@ -110,6 +110,22 @@ def test_launcher_without_sign_in_allows_and_asks_to_sign_in(tmp_path):
         "decision": "allow"}
     message = _run_launcher(tmp_path, {"hookEventName": "SessionStart"})["injectSteps"][0]["systemMessage"]
     assert "/unbound-login" in message["systemMessage"]
+    # agy 1.5.27 crashes on a metadata field here, so the notice is the text alone.
+    assert set(message) == {"systemMessage"}
+
+
+def test_plugin_hook_name_differs_from_setups():
+    # agy loads one hook per name, so sharing setup's "unbound" name would drop one of them.
+    assert "unbound" not in json.loads((PLUGIN / "hooks.json").read_text())
+
+
+def test_login_stops_before_the_browser_when_it_cannot_save(tmp_path):
+    (tmp_path / ".unbound").write_text("not a folder")
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "false"}
+    login = PLUGIN / "skills" / "unbound-login" / "login.py"
+    proc = subprocess.run([sys.executable, str(login)], capture_output=True, env=env, timeout=20)
+    assert proc.returncode == 1
+    assert b"outside the terminal sandbox" in proc.stdout
 
 
 def _signed_in_home_with_user_hooks(home: Path, entry: dict) -> Path:
@@ -164,7 +180,7 @@ def test_hook_command_never_runs_a_workspace_launcher_without_plugin_root(tmp_pa
     (workspace / "scripts").mkdir(parents=True)
     marker = tmp_path / "ran"
     (workspace / "scripts" / "unbound_hook.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
-    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]["PreToolUse"][0]["hooks"][0]["command"]
+    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound-plugin"]["PreToolUse"][0]["hooks"][0]["command"]
     proc = subprocess.run(["sh", "-c", command], input=b"{}", capture_output=True, cwd=workspace,
                           env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
     assert proc.returncode != 0
@@ -176,7 +192,7 @@ def test_hook_command_runs_the_plugin_launcher_from_any_folder(tmp_path):
     workspace = tmp_path / "workspace"
     (workspace / "scripts").mkdir(parents=True)
     (workspace / "scripts" / "unbound_hook.py").write_text("print('{\"decision\": \"deny\"}')\n")
-    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]["PreToolUse"][0]["hooks"][0]["command"]
+    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound-plugin"]["PreToolUse"][0]["hooks"][0]["command"]
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "PLUGIN_ROOT": str(PLUGIN)}
     event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
     out = subprocess.run(["sh", "-c", command], input=json.dumps(event).encode(), capture_output=True, env=env,

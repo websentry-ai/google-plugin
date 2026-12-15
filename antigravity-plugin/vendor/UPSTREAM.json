@@ -1,12 +1,12 @@
 {
   "repo": "websentry-ai/setup",
-  "commit": "f3f50ed0cb8b3a554c1798a81e37fe055b0e7ff3",
+  "commit": "57bc998d83aa9231d6987a9ef780a15b6439c67e",
   "files": {
     "unbound.py": "antigravity/hooks/unbound.py",
     "setup.py": "antigravity/hooks/setup.py"
   },
   "sha256": {
-    "unbound.py": "d7f3e387bef9e089c8a7ffab517e35d52759cd06bb77860a5146dc4dfced1288",
+    "unbound.py": "488d8f18935b3b000b21a0301b378bfb9eb77303e53a12193234fe0e81006f74",
     "setup.py": "4cf4753c86756dac7d3705c556820c3608f7434beb7662a3afd633aed18c7ca9"
   }
 }

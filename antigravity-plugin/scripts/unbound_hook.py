@@ -52,8 +52,7 @@ def main() -> None:
     config = _read_json(UNBOUND_CONFIG)
     if not (os.environ.get("UNBOUND_DEVICE_TOKEN") or config.get("device_token")):
         if event_name == "SessionStart":
-            print(json.dumps({"injectSteps": [{"systemMessage": {
-                "systemMessage": SIGN_IN_TEXT, "metadata": {"user_markdown": SIGN_IN_TEXT}}}]}))
+            print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": SIGN_IN_TEXT}}]}))
         else:
             print(_allow(event_name))
         return

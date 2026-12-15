@@ -1,5 +1,5 @@
 {
-  "unbound": {
+  "unbound-plugin": {
     "PreToolUse": [
       {
         "matcher": "*",
