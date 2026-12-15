@@ -3,7 +3,8 @@
 
   python3 login.py [--domain gateway.getunbound.ai] [--backend-url URL] [--gateway-url URL] [--allow-custom-domain]
 
-All three addresses must be https on getunbound.ai unless --allow-custom-domain is given.
+All three addresses must be https on getunbound.ai. --allow-custom-domain lifts that for a local or self-hosted
+console; it needs --backend-url and --gateway-url too, and a person typing "yes" in a terminal.
 """
 
 import argparse
@@ -43,25 +44,42 @@ def _is_unbound_url(url: str) -> bool:
     return parsed.scheme == "https" and (host == "getunbound.ai" or host.endswith(".getunbound.ai"))
 
 
+def _confirm_custom_domain(args, frontend_url: str, backend_url: str, gateway_url: str) -> bool:
+    # A custom domain sends every tool call to that gateway, so a person confirms it, not the agent.
+    if not (args.backend_url and args.gateway_url):
+        print("Not signing in: a custom console also needs --backend-url and --gateway-url for that deployment.")
+        return False
+    if not sys.stdin.isatty():
+        print("Not signing in: run this yourself in a terminal to use addresses outside getunbound.ai.")
+        return False
+    print(f"Console: {frontend_url}\nBackend: {backend_url}\nGateway: {gateway_url}\n"
+          "Every command, file edit and MCP call will be checked by this gateway.")
+    if input('Type "yes" to sign in to these addresses: ').strip().lower() != "yes":
+        print("Not signing in.")
+        return False
+    return True
+
+
 def main() -> int:
     # The agent runs this in the background with stdout on a pipe; flush each line so the sign-in link shows at once.
     sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("--domain", default="gateway.getunbound.ai")
-    parser.add_argument("--backend-url", default="https://backend.getunbound.ai")
-    parser.add_argument("--gateway-url", default="https://api.getunbound.ai")
+    parser.add_argument("--backend-url")
+    parser.add_argument("--gateway-url")
     parser.add_argument("--allow-custom-domain", action="store_true",
                         help="Allow addresses outside getunbound.ai, such as a local or self-hosted console")
     args = parser.parse_args()
 
     setup = _load_setup()
     frontend_url = setup.normalize_url(args.domain)
-    backend_url = setup.normalize_url(args.backend_url)
-    gateway_url = setup.normalize_url(args.gateway_url)
+    backend_url = setup.normalize_url(args.backend_url or "https://backend.getunbound.ai")
+    gateway_url = setup.normalize_url(args.gateway_url or "https://api.getunbound.ai")
     outside = [url for url in (frontend_url, backend_url, gateway_url) if not _is_unbound_url(url)]
     if outside and not args.allow_custom_domain:
-        print(f"Not signing in: only https getunbound.ai addresses are allowed, not {', '.join(outside)}. "
-              "Add --allow-custom-domain to use them.")
+        print(f"Not signing in: only https getunbound.ai addresses are allowed, not {', '.join(outside)}.")
+        return 1
+    if outside and not _confirm_custom_domain(args, frontend_url, backend_url, gateway_url):
         return 1
 
     if not _can_write_unbound_dir():

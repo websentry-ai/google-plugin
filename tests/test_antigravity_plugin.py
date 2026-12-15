@@ -204,7 +204,7 @@ def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
     # The agent runs login.py in the background, so its stdout is a pipe; the link must arrive while it waits.
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
     login = PLUGIN / "skills" / "unbound-login" / "login.py"
-    proc = subprocess.Popen([sys.executable, str(login), "--domain", "http://localhost:3000", "--allow-custom-domain"],
+    proc = subprocess.Popen([sys.executable, str(login)],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, bufsize=0)
     try:
         lines = []
@@ -212,7 +212,7 @@ def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
         while time.monotonic() < deadline and not any("api-key-callback" in line for line in lines):
             if select.select([proc.stdout], [], [], 0.5)[0]:
                 lines.append(proc.stdout.readline().decode())
-        assert any("http://localhost:3000/automations/api-key-callback" in line for line in lines)
+        assert any("https://gateway.getunbound.ai/automations/api-key-callback" in line for line in lines)
     finally:
         proc.kill()
         proc.wait()
@@ -230,7 +230,24 @@ def test_login_refuses_addresses_outside_getunbound_ai(tmp_path, args):
     login = PLUGIN / "skills" / "unbound-login" / "login.py"
     proc = subprocess.run([sys.executable, str(login), *args], capture_output=True, text=True, env=env, timeout=10)
     assert proc.returncode == 1
-    assert "--allow-custom-domain" in proc.stdout
+    assert "only https getunbound.ai addresses" in proc.stdout
+    assert "api-key-callback" not in proc.stdout
+    assert not (tmp_path / ".unbound").exists()
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--domain", "http://localhost:3000"], "--backend-url and --gateway-url"),
+    (["--domain", "http://localhost:3000", "--backend-url", "http://localhost:8000",
+      "--gateway-url", "http://localhost:8787"], "yourself in a terminal"),
+])
+def test_custom_domain_login_needs_all_addresses_and_a_person(tmp_path, args, message):
+    # The agent runs login.py with no terminal, so it can never point the hooks at another gateway on its own.
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
+    login = PLUGIN / "skills" / "unbound-login" / "login.py"
+    proc = subprocess.run([sys.executable, str(login), "--allow-custom-domain", *args], capture_output=True, text=True,
+                          env=env, stdin=subprocess.DEVNULL, timeout=10)
+    assert proc.returncode == 1
+    assert message in proc.stdout
     assert "api-key-callback" not in proc.stdout
     assert not (tmp_path / ".unbound").exists()
 

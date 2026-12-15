@@ -9,8 +9,8 @@ description: "Sign this machine in to Unbound so the plugin's hooks check comman
    saves the sign-in to `~/.unbound` and reaches the Unbound console, and the sandbox blocks both. If it prints that
    it can't write `~/.unbound`, request to run it outside the sandbox and run it again. Add `--domain <host>` only if the user
    gives their Unbound console address; the default is `gateway.getunbound.ai`. The script accepts only
-   getunbound.ai addresses. Add `--allow-custom-domain` only when the user asks to sign in to an address outside
-   getunbound.ai.
+   getunbound.ai addresses. If the user's console is outside getunbound.ai, tell them to run `login.py` themselves
+   in a terminal and stop.
 2. The script opens the Unbound console in the browser and prints the sign-in link. Show the user the link and ask
    them to sign in there. The script waits up to 5 minutes.
 3. When the script exits, tell the user what it printed. Never print, read or repeat the contents of
