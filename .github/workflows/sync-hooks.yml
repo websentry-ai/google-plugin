@@ -1,0 +1,66 @@
+name: sync-hooks
+
+# Opens a PR when Unbound's Antigravity hook changes on websentry-ai/setup's main (each prod release lands there).
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # PRs opened with github.token don't trigger CI, so the new pin is tested here. This job runs the fetched
+    # upstream code, so it gets a read-only token and keeps no git credentials.
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.sync.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: sync
+        run: |
+          python3 scripts/sync_hooks.py
+          git diff --quiet && exit 0
+          echo "commit=$(python3 -c 'import json; print(json.load(open("antigravity-plugin/vendor/UPSTREAM.json"))["commit"])')" >> "$GITHUB_OUTPUT"
+      - if: steps.sync.outputs.commit
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - if: steps.sync.outputs.commit
+        run: |
+          pip install "pytest==8.*" "pyyaml==6.*"
+          python3 scripts/sync_hooks.py --check
+          pytest -q
+  pr:
+    # Re-pins the tested commit and opens the PR. It never runs the vendored code.
+    needs: test
+    if: needs.test.outputs.commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Open a PR with the new pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.test.outputs.commit }}
+        run: |
+          branch="sync/setup-${SHA:0:12}"
+          # Reuse a branch left by an earlier run whose PR call failed; skip if the branch already has a PR, open or closed.
+          if ! git ls-remote --exit-code --heads origin "$branch"; then
+            python3 scripts/sync_hooks.py "$SHA"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git commit -am "Sync the Antigravity hook from websentry-ai/setup@${SHA:0:12}"
+            git push origin "$branch"
+          fi
+          prs=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${branch}&state=all" --jq length)
+          [ "$prs" = 0 ] || exit 0
+          gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Sync the Antigravity hook from setup@${SHA:0:12}" \
+            -f head="$branch" -f base=main \
+            -f body="Copies antigravity/hooks/unbound.py and setup.py from websentry-ai/setup@${SHA}, records their SHA-256 in vendor/UPSTREAM.json and bumps the plugin version. The sync job ran sync_hooks.py --check and pytest on this pin."

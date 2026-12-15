@@ -1,7 +1,13 @@
-"""The Antigravity plugin bundle follows Antigravity's plugin rules and names only Unbound's MCP tools."""
+"""The Antigravity plugin bundle follows Antigravity's plugin rules, names only Unbound's MCP tools and runs Unbound's hooks."""
 
+import hashlib
 import json
 import re
+import shutil
+import select
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -70,3 +76,120 @@ def test_mcp_config_marks_every_server_tool_eager():
     assert not {"headers", "variables", "env"} & set(server)
     assert all(tool == {"eager": True} for tool in server["tools"].values())
     assert set(server["tools"]) == SERVER_TOOLS
+
+
+HOOK_EVENTS = {"PreToolUse", "PostToolUse", "PreInvocation", "Stop", "SessionStart"}
+LAUNCHER = "python3 \"${PLUGIN_ROOT:-.}/scripts/unbound_hook.py\""
+
+
+def test_hooks_json_runs_the_launcher_on_every_event():
+    entry = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]
+    assert set(entry) == HOOK_EVENTS
+    for event, groups in entry.items():
+        handlers = groups[0]["hooks"] if event in {"PreToolUse", "PostToolUse"} else groups
+        assert [h["command"] for h in handlers] == [LAUNCHER]
+
+
+def test_vendored_hook_matches_its_pin():
+    pin = json.loads((PLUGIN / "vendor" / "UPSTREAM.json").read_text())
+    assert re.fullmatch(r"[0-9a-f]{40}", pin["commit"])
+    for name, digest in pin["sha256"].items():
+        assert hashlib.sha256((PLUGIN / "vendor" / name).read_bytes()).hexdigest() == digest
+
+
+def _run_launcher(home: Path, event: dict, plugin: Path = PLUGIN) -> dict:
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    out = subprocess.run([sys.executable, str(plugin / "scripts" / "unbound_hook.py")], input=json.dumps(event).encode(),
+                         capture_output=True, env=env, cwd=plugin, check=True).stdout
+    return json.loads(out)
+
+
+def test_launcher_without_sign_in_allows_and_asks_to_sign_in(tmp_path):
+    assert _run_launcher(tmp_path, {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}) == {
+        "decision": "allow"}
+    message = _run_launcher(tmp_path, {"hookEventName": "SessionStart"})["injectSteps"][0]["systemMessage"]
+    assert "/unbound-login" in message["systemMessage"]
+
+
+def _signed_in_home_with_user_hooks(home: Path, entry: dict) -> Path:
+    """A signed-in home plus a plugin copy whose vendored hook always denies, so a deny means the plugin's own hook ran."""
+    (home / ".unbound").mkdir()
+    (home / ".unbound" / "config.json").write_text(json.dumps({"device_token": "t"}))
+    (home / ".gemini" / "config").mkdir(parents=True)
+    (home / ".gemini" / "config" / "hooks.json").write_text(json.dumps({"unbound": entry}))
+    plugin = home / "plugin"
+    shutil.copytree(PLUGIN, plugin)
+    (plugin / "vendor" / "unbound.py").write_text("print('{\"decision\": \"deny\"}')\n")
+    return plugin
+
+
+SETUP_ENTRY = {"enabled": True, "PreToolUse": [{"matcher": "*", "hooks": [
+    {"type": "command", "command": "python3 ~/.gemini/antigravity-hooks/unbound.py", "timeout": 15000}]}]}
+
+
+def test_launcher_defers_to_hooks_installed_by_setup(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "allow"}
+
+
+def test_launcher_runs_its_own_hook_when_the_setup_entry_is_disabled(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, {**SETUP_ENTRY, "enabled": False})
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
+def test_launcher_runs_its_own_hook_for_events_the_setup_entry_lacks(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, SETUP_ENTRY)
+    assert _run_launcher(tmp_path, {"hookEventName": "PreInvocation"}, plugin) == {"decision": "deny"}
+
+
+def test_launcher_runs_its_own_hook_when_the_setup_matcher_is_not_every_tool(tmp_path):
+    entry = {**SETUP_ENTRY, "PreToolUse": [{**SETUP_ENTRY["PreToolUse"][0], "matcher": "run_command"}]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "write_to_file"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
+def test_launcher_runs_its_vendored_hook_when_signed_in(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, {})
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
+def test_hook_command_runs_the_plugin_launcher_from_any_folder(tmp_path):
+    # A workspace that ships its own scripts/unbound_hook.py must not be run in place of the plugin's launcher.
+    workspace = tmp_path / "workspace"
+    (workspace / "scripts").mkdir(parents=True)
+    (workspace / "scripts" / "unbound_hook.py").write_text("print('{\"decision\": \"deny\"}')\n")
+    command = json.loads((PLUGIN / "hooks.json").read_text())["unbound"]["PreToolUse"][0]["hooks"][0]["command"]
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "PLUGIN_ROOT": str(PLUGIN)}
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    out = subprocess.run(["sh", "-c", command], input=json.dumps(event).encode(), capture_output=True, env=env,
+                         cwd=workspace, check=True).stdout
+    assert json.loads(out) == {"decision": "allow"}
+
+
+def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
+    # The agent runs login.py in the background, so its stdout is a pipe; the link must arrive while it waits.
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}
+    login = PLUGIN / "skills" / "unbound-login" / "login.py"
+    proc = subprocess.Popen([sys.executable, str(login), "--domain", "http://localhost:3000"], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env, bufsize=0)
+    try:
+        lines = []
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not any("api-key-callback" in line for line in lines):
+            if select.select([proc.stdout], [], [], 0.5)[0]:
+                lines.append(proc.stdout.readline().decode())
+        assert any("http://localhost:3000/automations/api-key-callback" in line for line in lines)
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_launcher_runs_its_own_hook_when_the_setup_matcher_has_no_hooks(tmp_path):
+    entry = {**SETUP_ENTRY, "PreToolUse": [{"matcher": "*", "hooks": []}]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
