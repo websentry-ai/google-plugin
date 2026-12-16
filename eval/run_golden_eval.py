@@ -174,15 +174,22 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list, names: tup
     if checks.get("tools"):
         accuracy["tools"] = all(t in first_calls for t in checks["tools"])
     if checks.get("lookup_before_query"):
-        # A list_column_values result returns each exact name, and a later query filters on that name.
+        # list_column_values on a column returns the exact name, then a later query filters that column on it.
         first = calls_by_turn[0]
 
         def found(name: str) -> bool:
-            lookups = [i for i, c in enumerate(first)
-                       if c["name"] == "list_column_values" and json.dumps(name)[1:-1] in c.get("result", "")]
-            return any(c["name"] == "query_analytics" and i > lookups[0]
-                       and json.dumps(name)[1:-1] in json.dumps(c["args"].get("filters") or [])
-                       for i, c in enumerate(first)) if lookups else False
+            for i, lookup in enumerate(first):
+                if lookup["name"] != "list_column_values" or json.dumps(name)[1:-1] not in lookup.get("result", ""):
+                    continue
+                column = str(lookup["args"].get("column", "")).split(".")[-1]
+                for query in first[i + 1:]:
+                    if query["name"] != "query_analytics":
+                        continue
+                    for f in query["args"].get("filters") or []:
+                        values = f.get("val") if isinstance(f.get("val"), list) else [f.get("val")]
+                        if str(f.get("col", "")).split(".")[-1] == column and name in values:
+                            return True
+            return False
 
         accuracy["lookup_before_query"] = bool(names) and all(found(n) for n in names)
     if checks.get("min_query_calls"):
