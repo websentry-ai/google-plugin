@@ -30,5 +30,7 @@ python eval/export_sheet.py --transcripts eval/transcripts.json --out eval/sheet
   that isn't a write goes here.
 - `golden_mutative_actions.csv`: Query, Preconditions, Skills, Action Name, Action Parameters. The write cases.
 
-With `--transcripts`, each query uses the names from your organization's data and each Golden Answer adds the
-values the run expected. Without it, the queries keep their placeholders, such as `{team}`.
+With `--transcripts`, each query uses the names from the run's organization and each Golden Answer adds the
+values the run expected. Without it, the queries keep their placeholders, such as `{team}`. The sheet goes to Google,
+so use `--transcripts` only with a run on the demo organization that Google's reviewers test with. A run on any
+other organization holds its people's names and costs: export that one without `--transcripts`.

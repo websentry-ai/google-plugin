@@ -14,6 +14,11 @@ READ_HEADERS = ["Query", "Golden Answer", "Golden Document", "Skills", "Tools to
 WRITE_HEADERS = ["Query", "Preconditions", "Skills", "Action Name", "Action Parameters"]
 
 
+def _safe_cell(value: str) -> str:
+    """Stop Google Sheets from running a cell that starts like a formula."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
 def _answers(path: Path | None) -> dict:
     """Per case: the prompt as sent and the truth values from a run of run_golden_eval.py, when one is given."""
     if not path:
@@ -64,7 +69,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     for name, rows in (("golden_search_and_answers.csv", reads), ("golden_mutative_actions.csv", writes)):
         with open(args.out / name, "w", newline="") as f:
-            csv.writer(f).writerows(rows)
+            csv.writer(f).writerows([_safe_cell(str(cell)) for cell in row] for row in rows)
         print(f"wrote {args.out / name} ({len(rows) - 1} rows)")
     return 0
 
