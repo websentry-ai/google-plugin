@@ -51,10 +51,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--transcripts", type=Path, help="transcripts.json from run_golden_eval.py")
     parser.add_argument("--out", type=Path, default=EVAL)
+    parser.add_argument("--demo-org", action="store_true",
+                        help="confirm the transcripts come from the demo org, since their names go to Google")
     args = parser.parse_args()
 
     cases = yaml.safe_load((EVAL / "golden.yaml").read_text())["cases"]
     runs = _answers(args.transcripts)
+    names = sorted({str(n) for run in runs.values() for n in run.get("names", [])})
+    if runs and not args.demo_org:
+        print("These names from the run's org would go into the sheet: " + (", ".join(names) or "none"))
+        print("Rerun with --demo-org if the run was on the demo org; otherwise export without --transcripts.")
+        return 2
     reads, writes = [READ_HEADERS], [WRITE_HEADERS]
     for case in cases:
         run = runs.get(case["id"])

@@ -96,6 +96,19 @@ def test_golden_eval_exports_both_sheet_tabs(tmp_path):
     assert len(reads) - 1 + len(writes) - 1 == len(_cases())
 
 
+def test_golden_eval_export_with_run_names_needs_demo_org_flag(tmp_path):
+    case = next(c for c in _cases() if c.get("vars"))
+    run = [{"id": case["id"], "prompt": "How much did Jane Roe spend?", "truth": [], "names": ["Jane Roe"]}]
+    transcripts = tmp_path / "transcripts.json"
+    transcripts.write_text(json.dumps(run))
+    cmd = [sys.executable, str(EVAL / "export_sheet.py"), "--transcripts", str(transcripts), "--out", str(tmp_path / "out")]
+    refused = subprocess.run(cmd, capture_output=True, text=True)
+    assert refused.returncode != 0 and "Jane Roe" in refused.stdout + refused.stderr
+    assert not (tmp_path / "out").exists()
+    subprocess.run(cmd + ["--demo-org"], check=True, capture_output=True)
+    assert "Jane Roe" in (tmp_path / "out" / "golden_search_and_answers.csv").read_text()
+
+
 def test_golden_eval_uses_checks_the_runner_knows():
     runner = (EVAL / "run_golden_eval.py").read_text()
     known = set(re.findall(r'name == "([a-z_]+)"', runner))

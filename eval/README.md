@@ -23,7 +23,7 @@ Google wants the Golden Eval as a Google Sheet with two tabs, shared with gemini
 `export_sheet.py` writes both tabs as CSV files to import:
 
 ```
-python eval/export_sheet.py --transcripts eval/transcripts.json --out eval/sheet
+python eval/export_sheet.py --transcripts eval/transcripts.json --demo-org --out eval/sheet
 ```
 
 - `golden_search_and_answers.csv`: Query, Golden Answer, Golden Document, Skills, Tools to be called. Every case
@@ -32,5 +32,6 @@ python eval/export_sheet.py --transcripts eval/transcripts.json --out eval/sheet
 
 With `--transcripts`, each query uses the names from the run's organization and each Golden Answer adds the
 values the run expected. Without it, the queries keep their placeholders, such as `{team}`. The sheet goes to Google,
-so use `--transcripts` only with a run on the demo organization that Google's reviewers test with. A run on any
-other organization holds its people's names and costs: export that one without `--transcripts`.
+so use `--transcripts` only with a run on the demo organization that Google's reviewers test with. Without
+`--demo-org` the script lists the names it would export and stops. A run on any other organization holds its people's
+names and costs: export that one without `--transcripts`.
