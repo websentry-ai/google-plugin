@@ -282,8 +282,7 @@ async def main():
                 result = score(case, turns, calls_by_turn, truths,
                                tuple(case_subs[n] for n in case.get("vars", {})))
                 report.append((case, result))
-                transcripts.append({"id": case["id"], "prompt": _fill(case["prompt"], case_subs),
-                                    "names": [case_subs[n] for n in case.get("vars", {})], "turns": turns,
+                transcripts.append({"id": case["id"], "prompt": _fill(case["prompt"], case_subs), "turns": turns,
                                     "calls": calls_by_turn, "truth": truths,
                                     **result})
                 mark = "PASS" if result["passed"] else "FAIL"

@@ -33,5 +33,5 @@ python eval/export_sheet.py --transcripts eval/transcripts.json --demo-org --out
 With `--transcripts`, each query uses the names from the run's organization and each Golden Answer adds the
 values the run expected. Without it, the queries keep their placeholders, such as `{team}`. The sheet goes to Google,
 so use `--transcripts` only with a run on the demo organization that Google's reviewers test with. Without
-`--demo-org` the script lists the names it would export and stops. A run on any other organization holds its people's
+`--demo-org` the script prints every cell it would take from the run and stops. A run on any other organization holds its people's
 names and costs: export that one without `--transcripts`.

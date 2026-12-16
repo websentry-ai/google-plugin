@@ -98,15 +98,17 @@ def test_golden_eval_exports_both_sheet_tabs(tmp_path):
 
 def test_golden_eval_export_with_run_names_needs_demo_org_flag(tmp_path):
     case = next(c for c in _cases() if c.get("vars"))
-    run = [{"id": case["id"], "prompt": "How much did Jane Roe spend?", "truth": [], "names": ["Jane Roe"]}]
+    run = [{"id": case["id"], "prompt": "How much did Jane Roe spend?", "truth": [["names", ["Max Moe"]]]}]
     transcripts = tmp_path / "transcripts.json"
     transcripts.write_text(json.dumps(run))
     cmd = [sys.executable, str(EVAL / "export_sheet.py"), "--transcripts", str(transcripts), "--out", str(tmp_path / "out")]
     refused = subprocess.run(cmd, capture_output=True, text=True)
-    assert refused.returncode != 0 and "Jane Roe" in refused.stdout + refused.stderr
+    assert refused.returncode != 0
+    assert "Jane Roe" in refused.stdout and "Max Moe" in refused.stdout
     assert not (tmp_path / "out").exists()
     subprocess.run(cmd + ["--demo-org"], check=True, capture_output=True)
-    assert "Jane Roe" in (tmp_path / "out" / "golden_search_and_answers.csv").read_text()
+    exported = (tmp_path / "out" / "golden_search_and_answers.csv").read_text()
+    assert "Jane Roe" in exported and "Max Moe" in exported
 
 
 def test_golden_eval_uses_checks_the_runner_knows():

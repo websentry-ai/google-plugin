@@ -57,21 +57,24 @@ def main() -> int:
 
     cases = yaml.safe_load((EVAL / "golden.yaml").read_text())["cases"]
     runs = _answers(args.transcripts)
-    names = sorted({str(n) for run in runs.values() for n in run.get("names", [])})
-    if runs and not args.demo_org:
-        print("These names from the run's org would go into the sheet: " + (", ".join(names) or "none"))
-        print("Rerun with --demo-org if the run was on the demo org; otherwise export without --transcripts.")
-        return 2
-    reads, writes = [READ_HEADERS], [WRITE_HEADERS]
+    reads, writes, from_run = [READ_HEADERS], [WRITE_HEADERS], []
     for case in cases:
         run = runs.get(case["id"])
         query = run["prompt"] if run else case["prompt"]
+        if run:
+            from_run += [query] + ([_golden_answer(case, run)] if case["type"] != "write" else [])
         if case["type"] == "write":
             action = case["action"]
             writes.append([query, case["preconditions"], SKILL, action["name"], json.dumps(action["parameters"])])
         else:
             tools = case.get("checks", {}).get("tools", [])
             reads.append([query, _golden_answer(case, run), _document(case), SKILL, ", ".join(tools) or "None"])
+
+    if from_run and not args.demo_org:
+        print("These cells from the run's org would go into the sheet:")
+        print("\n".join(f"  {cell}" for cell in from_run))
+        print("Rerun with --demo-org if the run was on the demo org; otherwise export without --transcripts.")
+        return 2
 
     args.out.mkdir(parents=True, exist_ok=True)
     for name, rows in (("golden_search_and_answers.csv", reads), ("golden_mutative_actions.csv", writes)):
