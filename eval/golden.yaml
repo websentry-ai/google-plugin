@@ -235,6 +235,7 @@ cases:
     expected: Gets the team's exact name, then its estimated cost per model in the last 30 days, in a table.
     checks:
       tools: [describe_analytics_data, list_column_values, query_analytics]
+      lookup_before_query: true
       table: true
       truth:
         - query:
@@ -272,6 +273,7 @@ cases:
     expected: Gets the model's exact name, then the teams with the most tokens on it in the last 30 days, in a table.
     checks:
       tools: [describe_analytics_data, list_column_values, query_analytics]
+      lookup_before_query: true
       table: true
       truth:
         - query:
@@ -308,6 +310,7 @@ cases:
     expected: Gets the policy's exact name, then the people whose tool calls matched it most in the last 30 days, in a table.
     checks:
       tools: [describe_analytics_data, list_column_values, query_analytics]
+      lookup_before_query: true
       table: true
       truth:
         - query:
@@ -346,6 +349,7 @@ cases:
     expected: Gets the person's exact name, then their High and Critical command families in the last 30 days, in a table.
     checks:
       tools: [describe_analytics_data, list_column_values, query_analytics]
+      lookup_before_query: true
       table: true
       truth:
         - query:

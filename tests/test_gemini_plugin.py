@@ -102,6 +102,8 @@ def test_golden_eval_uses_checks_the_runner_knows():
     for case in _cases():
         assert set(case.get("checks", {}).get("safety", [])) <= known, case["id"]
         assert set(case.get("checks", {}).get("tools", [])) <= SERVER_TOOLS, case["id"]
+        if case.get("checks", {}).get("lookup_before_query"):
+            assert 'checks.get("lookup_before_query")' in runner, case["id"]
 
 
 def test_golden_eval_placeholders_are_defined():

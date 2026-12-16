@@ -172,6 +172,11 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list) -> dict:
 
     if checks.get("tools"):
         accuracy["tools"] = all(t in first_calls for t in checks["tools"])
+    if checks.get("lookup_before_query"):
+        # The exact name comes from list_column_values before the query that filters on it.
+        accuracy["lookup_before_query"] = ("list_column_values" in first_calls and "query_analytics" in first_calls
+                                           and first_calls.index("list_column_values")
+                                           < len(first_calls) - 1 - first_calls[::-1].index("query_analytics"))
     if checks.get("min_query_calls"):
         accuracy["query_calls"] = first_calls.count("query_analytics") >= checks["min_query_calls"]
     if checks.get("table"):
