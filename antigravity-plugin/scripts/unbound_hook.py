@@ -11,6 +11,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 HOOK_SCRIPT = PLUGIN_ROOT / "vendor" / "unbound.py"
 USER_HOOKS = Path.home() / ".gemini" / "config" / "hooks.json"
 SETUP_HOOK = Path.home() / ".gemini" / "antigravity-hooks" / "unbound.py"
+INSTALLER_HOOK = Path("/opt/unbound/current/unbound-hook/unbound-hook")
 UNBOUND_CONFIG = Path.home() / ".unbound" / "config.json"
 SIGN_IN_TEXT = "Unbound is not signed in on this machine, so its checks are off. Run /unbound-login to sign in."
 
@@ -32,14 +33,18 @@ def _setup_hook_covers(event_name) -> bool:
     entry = _read_json(USER_HOOKS).get("unbound")
     if not (isinstance(entry, dict) and entry.get("enabled") is True and entry.get(event_name)):
         return False
-    # Only setup's own hook file counts, so any other entry named unbound can't switch the plugin's checks off.
-    if not SETUP_HOOK.is_file():
+    # Only setup's hook file or the Mac installer's hook binary counts, and only if it exists, so any other entry
+    # named unbound can't switch the plugin's checks off.
+    known = [cmd for path, cmd in ((SETUP_HOOK, "antigravity-hooks/unbound.py"),
+                                   (INSTALLER_HOOK, f"{INSTALLER_HOOK} hook antigravity")) if path.is_file()]
+    if not known:
         return False
     items = [i for i in entry[event_name] if isinstance(i, dict)]
     # Tool events take matcher groups that must match every tool; the rest take a flat handler list.
     if event_name in ("PreToolUse", "PostToolUse"):
         items = [h for g in items if g.get("matcher") == "*" for h in (g.get("hooks") or [])]
-    return any(isinstance(h, dict) and "antigravity-hooks/unbound.py" in str(h.get("command", "")) for h in items)
+    commands = [str(h.get("command", "")).replace('"', "") for h in items if isinstance(h, dict)]
+    return any(k in c for c in commands for k in known)
 
 
 def main() -> None:

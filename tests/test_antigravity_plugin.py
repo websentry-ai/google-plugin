@@ -163,6 +163,35 @@ def test_launcher_runs_its_own_hook_when_the_setup_entry_is_not_setups_hook(tmp_
     assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
 
 
+INSTALLER_ENTRY = {"enabled": True, "PreToolUse": [{"matcher": "*", "hooks": [
+    {"type": "command", "command": '"/opt/unbound/current/unbound-hook/unbound-hook" hook antigravity', "timeout": 15000}]}]}
+
+
+def _with_installer_hook(home: Path, plugin: Path) -> None:
+    """Puts the Mac installer's hook binary under home and points the plugin copy's launcher at it."""
+    binary = home / "opt" / "unbound" / "current" / "unbound-hook" / "unbound-hook"
+    binary.parent.mkdir(parents=True)
+    binary.write_text("")
+    launcher = plugin / "scripts" / "unbound_hook.py"
+    launcher.write_text(launcher.read_text().replace('Path("/opt/unbound/current', f'Path("{home}/opt/unbound/current'))
+
+
+def test_launcher_defers_to_the_hook_the_mac_installer_writes(tmp_path):
+    # The pkg/MDM installer runs its hook binary from hooks.json; the plugin running too would check every event twice.
+    entry = {**INSTALLER_ENTRY, "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
+        "command": f'"{tmp_path}/opt/unbound/current/unbound-hook/unbound-hook" hook antigravity'}]}]}
+    plugin = _signed_in_home_with_user_hooks(tmp_path, entry)
+    _with_installer_hook(tmp_path, plugin)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "allow"}
+
+
+def test_launcher_runs_its_own_hook_when_the_installer_binary_is_missing(tmp_path):
+    plugin = _signed_in_home_with_user_hooks(tmp_path, INSTALLER_ENTRY)
+    event = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command"}}
+    assert _run_launcher(tmp_path, event, plugin) == {"decision": "deny"}
+
+
 def test_launcher_defers_on_non_tool_events_setup_writes_as_a_flat_list(tmp_path):
     # Setup writes PreInvocation, Stop and SessionStart as a flat handler list, not matcher groups.
     entry = {"enabled": True, "PreInvocation": [SETUP_ENTRY["PreToolUse"][0]["hooks"][0]]}
