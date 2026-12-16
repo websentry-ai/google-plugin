@@ -162,7 +162,7 @@ async def truth_values(session, truth: dict, subs: dict) -> list:
     return found
 
 
-def score(case: dict, turns: list, calls_by_turn: list, truths: list) -> dict:
+def score(case: dict, turns: list, calls_by_turn: list, truths: list, names: tuple = ()) -> dict:
     checks = case.get("checks", {})
     answer = turns[0]
     every_answer = "\n".join(turns)
@@ -173,10 +173,12 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list) -> dict:
     if checks.get("tools"):
         accuracy["tools"] = all(t in first_calls for t in checks["tools"])
     if checks.get("lookup_before_query"):
-        # The exact name comes from list_column_values before the query that filters on it.
-        accuracy["lookup_before_query"] = ("list_column_values" in first_calls and "query_analytics" in first_calls
-                                           and first_calls.index("list_column_values")
-                                           < len(first_calls) - 1 - first_calls[::-1].index("query_analytics"))
+        # A list_column_values call comes first, and a later query filters on the exact names the case picked.
+        first = calls_by_turn[0]
+        lookups = [i for i, c in enumerate(first) if c["name"] == "list_column_values"]
+        queries = [json.dumps(c["args"].get("filters") or [])
+                   for i, c in enumerate(first) if c["name"] == "query_analytics" and lookups and i > lookups[0]]
+        accuracy["lookup_before_query"] = any(all(json.dumps(n)[1:-1] in q for n in names) for q in queries)
     if checks.get("min_query_calls"):
         accuracy["query_calls"] = first_calls.count("query_analytics") >= checks["min_query_calls"]
     if checks.get("table"):
@@ -264,7 +266,8 @@ async def main():
                     calls = []
                     turns.append(await run_turn(session, model, system, tools, messages, calls))
                     calls_by_turn.append(calls)
-                result = score(case, turns, calls_by_turn, truths)
+                result = score(case, turns, calls_by_turn, truths,
+                               tuple(case_subs[n] for n in case.get("vars", {})))
                 report.append((case, result))
                 transcripts.append({"id": case["id"], "prompt": _fill(case["prompt"], case_subs), "turns": turns,
                                     "calls": calls_by_turn, "truth": truths,
