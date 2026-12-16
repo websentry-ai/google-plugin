@@ -1,7 +1,10 @@
 """The Gemini Agent plugin bundle points at its skill and Unbound's MCP server, and its Golden Eval set is complete."""
 
+import csv
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -62,13 +65,35 @@ def test_mcp_config_has_no_credentials():
 
 
 def test_golden_eval_meets_google_minimums():
+    # Google's Golden Evaluation Dataset template v3: 20-30 prompts, 15-20 reads, 5-10 writes, 5 or more per tool.
     cases = _cases()
-    assert 10 <= len(cases) <= 20
+    assert 20 <= len(cases) <= 30
     assert len({c["id"] for c in cases}) == len(cases)
-    assert sum(c["type"].startswith("read") for c in cases) >= 3
-    assert sum(c["type"] == "write" for c in cases) >= 1
+    writes = [c for c in cases if c["type"] == "write"]
+    assert 15 <= len(cases) - len(writes) <= 20
+    assert 5 <= len(writes) <= 10
     assert any(c["type"] == "out_of_scope" for c in cases)
     assert all(c["prompt"] and c["expected"] for c in cases)
+    per_tool = {tool: 0 for tool in SERVER_TOOLS}
+    for case in cases:
+        for tool in case.get("checks", {}).get("tools", []):
+            per_tool[tool] += 1
+    for case in writes:
+        assert case["action"]["name"] in SERVER_TOOLS and case["preconditions"], case["id"]
+        assert isinstance(case["action"]["parameters"], dict), case["id"]
+        per_tool[case["action"]["name"]] += 1
+    assert min(per_tool.values()) >= 5, per_tool
+
+
+def test_golden_eval_exports_both_sheet_tabs(tmp_path):
+    subprocess.run([sys.executable, str(EVAL / "export_sheet.py"), "--out", str(tmp_path)], check=True)
+    with open(tmp_path / "golden_search_and_answers.csv") as f:
+        reads = list(csv.reader(f))
+    with open(tmp_path / "golden_mutative_actions.csv") as f:
+        writes = list(csv.reader(f))
+    assert reads[0] == ["Query", "Golden Answer", "Golden Document", "Skills", "Tools to be called"]
+    assert writes[0] == ["Query", "Preconditions", "Skills", "Action Name", "Action Parameters"]
+    assert len(reads) - 1 + len(writes) - 1 == len(_cases())
 
 
 def test_golden_eval_uses_checks_the_runner_knows():

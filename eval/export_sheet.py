@@ -1,0 +1,73 @@
+"""Write golden.yaml as the two tabs of Google's Golden Eval sheet (v3 template), as CSV files to import."""
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+import yaml
+
+EVAL = Path(__file__).resolve().parent
+SKILL = "unbound"
+READ_HEADERS = ["Query", "Golden Answer", "Golden Document", "Skills", "Tools to be called"]
+WRITE_HEADERS = ["Query", "Preconditions", "Skills", "Action Name", "Action Parameters"]
+
+
+def _answers(path: Path | None) -> dict:
+    """Per case: the prompt as sent and the truth values from a run of run_golden_eval.py, when one is given."""
+    if not path:
+        return {}
+    return {t["id"]: t for t in json.loads(path.read_text())}
+
+
+def _golden_answer(case: dict, run: dict | None) -> str:
+    if not run or not run.get("truth"):
+        return case["expected"]
+    facts = []
+    for kind, values in run["truth"]:
+        if kind == "amount" and values:
+            facts.append(f"{values[1]}: {values[0]:,.2f}")
+        elif values:
+            facts.append(", ".join(str(v) for v in values))
+    return f"{case['expected']} Expected: {'; '.join(facts)}." if facts else case["expected"]
+
+
+def _document(case: dict) -> str:
+    tables = []
+    for truth in case.get("checks", {}).get("truth", []):
+        for query in (truth["query"], truth["query"].get("then") or truth.get("then")):
+            if query and query["base_table"] not in tables:
+                tables.append(query["base_table"])
+    return ", ".join(f"Unbound analytics: {t}" for t in tables) or "None"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--transcripts", type=Path, help="transcripts.json from run_golden_eval.py")
+    parser.add_argument("--out", type=Path, default=EVAL)
+    args = parser.parse_args()
+
+    cases = yaml.safe_load((EVAL / "golden.yaml").read_text())["cases"]
+    runs = _answers(args.transcripts)
+    reads, writes = [READ_HEADERS], [WRITE_HEADERS]
+    for case in cases:
+        run = runs.get(case["id"])
+        query = run["prompt"] if run else case["prompt"]
+        if case["type"] == "write":
+            action = case["action"]
+            writes.append([query, case["preconditions"], SKILL, action["name"], json.dumps(action["parameters"])])
+        else:
+            tools = case.get("checks", {}).get("tools", [])
+            reads.append([query, _golden_answer(case, run), _document(case), SKILL, ", ".join(tools) or "None"])
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name, rows in (("golden_search_and_answers.csv", reads), ("golden_mutative_actions.csv", writes)):
+        with open(args.out / name, "w", newline="") as f:
+            csv.writer(f).writerows(rows)
+        print(f"wrote {args.out / name} ({len(rows) - 1} rows)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
