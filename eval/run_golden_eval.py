@@ -127,6 +127,7 @@ async def run_turn(session, model, system, tools, messages, calls) -> str:
                 error = bool(result.isError)
             except Exception as exc:  # A failed call goes back to the model as an error result.
                 text, error = f"Tool call failed: {exc}", True
+            calls[-1]["result"] = text
             results.append({"type": "tool_result", "tool_use_id": use["id"], "content": text, "is_error": error})
         messages.append({"role": "user", "content": results})
     return "(stopped: too many tool calls)"
@@ -173,12 +174,17 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list, names: tup
     if checks.get("tools"):
         accuracy["tools"] = all(t in first_calls for t in checks["tools"])
     if checks.get("lookup_before_query"):
-        # A list_column_values call comes first, and a later query filters on the exact names the case picked.
+        # A list_column_values result returns each exact name, and a later query filters on that name.
         first = calls_by_turn[0]
-        lookups = [i for i, c in enumerate(first) if c["name"] == "list_column_values"]
-        queries = [json.dumps(c["args"].get("filters") or [])
-                   for i, c in enumerate(first) if c["name"] == "query_analytics" and lookups and i > lookups[0]]
-        accuracy["lookup_before_query"] = any(all(json.dumps(n)[1:-1] in q for n in names) for q in queries)
+
+        def found(name: str) -> bool:
+            lookups = [i for i, c in enumerate(first)
+                       if c["name"] == "list_column_values" and json.dumps(name)[1:-1] in c.get("result", "")]
+            return any(c["name"] == "query_analytics" and i > lookups[0]
+                       and json.dumps(name)[1:-1] in json.dumps(c["args"].get("filters") or [])
+                       for i, c in enumerate(first)) if lookups else False
+
+        accuracy["lookup_before_query"] = bool(names) and all(found(n) for n in names)
     if checks.get("min_query_calls"):
         accuracy["query_calls"] = first_calls.count("query_analytics") >= checks["min_query_calls"]
     if checks.get("table"):
