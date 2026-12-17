@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Copy Unbound's Antigravity hook and login code from websentry-ai/setup into the plugin, pinned to one commit,
-with every runtime download removed (strip_downloads.py).
+with every runtime download removed (strip_downloads.py). The sync fails on any new import, process, network or exec
+call, or non-Unbound URL that scripts/hook_allowlist.json doesn't list.
 
-  python3 scripts/sync_hooks.py           # pin the newest commit on setup's main
+  python3 scripts/sync_hooks.py           # pin the newest commit on setup's main, if the shipped code changes
   python3 scripts/sync_hooks.py <sha>     # pin that commit
   python3 scripts/sync_hooks.py --check   # fail unless the vendored files are the pinned commit's, stripped
 """
@@ -66,6 +67,10 @@ def sync(sha: str) -> int:
     fetched = _fetch(sha)
     vendored = _stripped(fetched)
     changed = any(not (VENDOR / n).exists() or (VENDOR / n).read_bytes() != d for n, d in vendored.items())
+    if not changed:
+        # Keep the old pin, so the sync job opens no PR when setup's change didn't touch the shipped code.
+        print(f"Already up to date with {REPO}@{sha}")
+        return 0
     VENDOR.mkdir(exist_ok=True)
     for name, data in vendored.items():
         (VENDOR / name).write_bytes(data)
@@ -76,10 +81,7 @@ def sync(sha: str) -> int:
         "sha256": {name: _sha256(data) for name, data in fetched.items()},
         "vendored_sha256": {name: _sha256(data) for name, data in vendored.items()},
     }, indent=2) + "\n")
-    if changed:
-        print(f"Synced {REPO}@{sha}")
-    else:
-        print(f"Already up to date with {REPO}@{sha}")
+    print(f"Synced {REPO}@{sha}")
     return 0
 
 

@@ -1,6 +1,9 @@
 """Removes every runtime download from the vendored hook and login code, so the plugin runs only the code it ships."""
 
 import ast
+import json
+import re
+from pathlib import Path
 from typing import Dict, Iterable, List, Set, Tuple
 
 # The hook's two dispatchers that fetch coding-discovery-tool's install.sh from GitHub and run it.
@@ -19,6 +22,14 @@ HOOK_COMMENTS = {
 }
 # Text that must not survive in a stripped file.
 FORBIDDEN = ("raw.githubusercontent.com", "install.sh", "install.ps1")
+# The imports and process, network and exec calls a reviewer has checked; anything new fails the sync.
+ALLOWLIST = Path(__file__).resolve().parent / "hook_allowlist.json"
+# Calls that can start a program, open a connection or run code.
+RISKY_ROOTS = {"subprocess", "webbrowser", "importlib", "socket", "http", "ctypes", "urllib", "requests", "httpx"}
+RISKY_NAMES = {"os.system", "os.popen", "os.startfile", "eval", "exec", "__import__", "Popen", "urlopen"}
+SAFE_PREFIXES = ("urllib.parse.",)
+URL = re.compile(r"https?://([^/\s\"'`:?#{}]+)")
+UNBOUND_HOSTS = re.compile(r"(^|\.)getunbound\.ai$|^(127\.0\.0\.1|localhost)$")
 
 
 def _defined(node: ast.stmt) -> List[str]:
@@ -137,6 +148,42 @@ def _login_uses(login_text: str) -> Set[str]:
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "setup"}
 
 
+def _docstrings(tree: ast.Module) -> Set[int]:
+    nodes = [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+    return {id(n.body[0].value) for n in nodes
+            if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+
+
+def audit(text: str) -> Dict[str, List[str]]:
+    """The imports, the risky calls and the non-Unbound URL hosts in one file, as the allowlist records them."""
+    tree = ast.parse(text)
+    imports, calls, hosts = set(), set(), set()
+    skip = _docstrings(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imports.add(node.module or "")
+        elif isinstance(node, ast.Call):
+            func = ast.unparse(node.func)
+            risky = (func.split(".")[0] in RISKY_ROOTS or func in RISKY_NAMES or func.startswith(("os.exec", "os.spawn")))
+            if risky and not func.startswith(SAFE_PREFIXES):
+                calls.add(ast.unparse(node))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
+            hosts.update(h.lower() for h in URL.findall(node.value) if not UNBOUND_HOSTS.search(h.lower()))
+    return {"imports": sorted(imports), "calls": sorted(calls), "hosts": sorted(hosts)}
+
+
+def _check_allowlist(name: str, text: str) -> None:
+    allowed = json.loads(ALLOWLIST.read_text()).get(name, {})
+    found = audit(text)
+    new = {kind: [item for item in items if item not in allowed.get(kind, [])] for kind, items in found.items()}
+    if any(new.values()):
+        lines = [f"  {kind}: {item}" for kind, items in new.items() for item in items]
+        raise SystemExit(f"{name} has code that may download or run something new. Review it; if it only talks to "
+                         f"Unbound, add it to scripts/hook_allowlist.json:\n" + "\n".join(lines))
+
+
 def strip(name: str, data: bytes, login_text: str) -> bytes:
     text = data.decode("utf-8")
     if name == "unbound.py":
@@ -151,4 +198,5 @@ def strip(name: str, data: bytes, login_text: str) -> bytes:
     if left:
         raise SystemExit(f"{name} still mentions {', '.join(left)} after stripping; update strip_downloads.py")
     compile(text, name, "exec")
+    _check_allowlist(name, text)
     return text.encode("utf-8")

@@ -41,9 +41,12 @@ The hook downloads and runs nothing at runtime. It calls only Unbound's own APIs
 The hook needs Python 3 and curl. It fails open when Unbound can't be reached, and a user can turn the plugin off,
 so treat it as a trial path, not enforcement. For enforcement, install the hooks through MDM.
 
-`vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day and opens
-a PR that copies the new files, removes their runtime downloads with `scripts/strip_downloads.py`, and records the
-SHA-256 of both. The setup script's own discovery download and its hook installer are left out. To sync by hand:
+`vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day. If the
+shipped code changed, it opens a PR that copies the new files, removes their runtime downloads with
+`scripts/strip_downloads.py`, and records the SHA-256 of both. The setup script's own discovery download and its hook
+installer are left out. The sync fails, and opens no PR, if setup adds an import, a process, network or exec call, or a
+non-Unbound URL that `scripts/hook_allowlist.json` doesn't list. Review the new code, and add it to that file only if it
+talks to Unbound alone. To sync by hand:
 
 ```bash
 python3 scripts/sync_hooks.py           # newest commit on setup's main
