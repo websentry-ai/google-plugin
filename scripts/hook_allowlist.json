@@ -39,6 +39,13 @@
       "subprocess.run([program] + argv[1:], cwd=folder, capture_output=True, text=True, timeout=min(_TRANSFER_RUN_TIMEOUT, remaining), stdin=subprocess.DEVNULL)",
       "subprocess.run(cmd, input=input, capture_output=True, timeout=timeout)"
     ],
+    "refs": [
+      "socket.IPPROTO_TCP",
+      "subprocess.CREATE_NEW_PROCESS_GROUP",
+      "subprocess.DETACHED_PROCESS",
+      "subprocess.DEVNULL",
+      "subprocess.PIPE"
+    ],
     "hosts": []
   },
   "setup.py": {
@@ -66,6 +73,10 @@
       "subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-CimInstance -ClassName Win32_BIOS).SerialNumber'], capture_output=True, text=True, timeout=10)",
       "subprocess.run(cmd, input=input, capture_output=True, timeout=timeout)",
       "webbrowser.open(target_url)"
+    ],
+    "refs": [
+      "http.server.BaseHTTPRequestHandler",
+      "subprocess.DEVNULL"
     ],
     "hosts": []
   }
