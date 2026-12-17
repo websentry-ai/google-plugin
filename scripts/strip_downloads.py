@@ -154,10 +154,26 @@ def _docstrings(tree: ast.Module) -> Set[int]:
             if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
 
 
+def _dotted(node: ast.Attribute) -> bool:
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, ast.Name)
+
+
+def _resolve(name: str, aliases: Dict[str, str]) -> str:
+    head, _, rest = name.partition(".")
+    return aliases.get(head, head) + ("." + rest if rest else "")
+
+
+def _risky(name: str) -> bool:
+    risky = name.split(".")[0] in RISKY_ROOTS or name in RISKY_NAMES or name.startswith(("os.exec", "os.spawn"))
+    return risky and not name.startswith(SAFE_PREFIXES)
+
+
 def audit(text: str) -> Dict[str, List[str]]:
-    """The imports, the risky calls and the non-Unbound URL hosts in one file, as the allowlist records them."""
+    """The imports, the risky calls and other uses of risky names, and the non-Unbound URL hosts in one file."""
     tree = ast.parse(text)
-    imports, calls, hosts = set(), set(), set()
+    imports, calls, refs, hosts = set(), set(), set(), set()
     skip = _docstrings(tree)
     # What each imported name stands for, so `import subprocess as p` and `from os import system` still count.
     aliases: Dict[str, str] = {}
@@ -168,7 +184,17 @@ def audit(text: str) -> Dict[str, List[str]]:
         elif isinstance(node, ast.ImportFrom):
             for a in node.names:
                 aliases[a.asname or a.name] = f"{node.module or ''}.{a.name}"
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    owned = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
     for node in ast.walk(tree):
+        # A risky name used other than as a call (`q = p`, `f = run`, getattr(p, ...)) could be called later under
+        # another name, so every such use is listed too.
+        if id(node) not in called and id(node) not in owned and (
+                isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+                or isinstance(node, ast.Attribute) and _dotted(node)):
+            name = _resolve(ast.unparse(node), aliases)
+            if _risky(name):
+                refs.add(name)
         if isinstance(node, ast.Import):
             imports.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -176,14 +202,11 @@ def audit(text: str) -> Dict[str, List[str]]:
             # A wildcard hides which names it brings in, so it is listed apart and needs its own review.
             imports.update(f"{node.module or ''}.*" for a in node.names if a.name == "*")
         elif isinstance(node, ast.Call):
-            head, _, rest = ast.unparse(node.func).partition(".")
-            func = aliases.get(head, head) + ("." + rest if rest else "")
-            risky = (func.split(".")[0] in RISKY_ROOTS or func in RISKY_NAMES or func.startswith(("os.exec", "os.spawn")))
-            if risky and not func.startswith(SAFE_PREFIXES):
+            if _risky(_resolve(ast.unparse(node.func), aliases)):
                 calls.add(ast.unparse(node))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
             hosts.update(h.lower() for h in URL.findall(node.value) if not UNBOUND_HOSTS.search(h.lower()))
-    return {"imports": sorted(imports), "calls": sorted(calls), "hosts": sorted(hosts)}
+    return {"imports": sorted(imports), "calls": sorted(calls), "refs": sorted(refs), "hosts": sorted(hosts)}
 
 
 def _check_allowlist(name: str, text: str) -> None:

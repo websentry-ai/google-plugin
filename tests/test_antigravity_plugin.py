@@ -388,6 +388,10 @@ def test_vendored_files_pass_the_allowlist():
     "import subprocess as p\np.run(['sh', 'x.sh'])\n",
     "from os import system\nsystem('sh x.sh')\n",
     "from subprocess import *\nrun(['sh', 'x.sh'])\n",
+    "import subprocess as p\nq = p\nq.run(['sh', 'x.sh'])\n",
+    "from subprocess import run\nf = run\nf(['sh', 'x.sh'])\n",
+    "f = getattr(subprocess, 'run')\n",
+    "import urllib.request\nf = urllib.request.urlopen\n",
 ])
 def test_sync_fails_on_new_download_code(added):
     # A new way to fetch or run code in setup's hook must stop the sync, not land in a sync PR.
