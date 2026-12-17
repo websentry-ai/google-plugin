@@ -215,7 +215,7 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list, names: tup
             def shown(value: float, name: str) -> bool:
                 lines = [line for line in answer.splitlines()
                          if line.strip().startswith("|") and _norm(name) in _norm(line)]
-                return any(abs(a - value) <= max(tol, 0.01 * abs(value)) for line in lines for a, tol in _amounts(line))
+                return any(abs(a - value) <= tol + 1e-9 for line in lines for a, tol in _amounts(line))
 
             accuracy[f"truth_{i}"] = bool(values) and all(shown(value, name) for value, name in values)
         elif kind == "numbers":
