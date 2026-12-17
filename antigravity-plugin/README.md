@@ -46,7 +46,8 @@ shipped code changed, it opens a PR that copies the new files, removes their run
 `scripts/strip_downloads.py`, and records the SHA-256 of both. The setup script's own discovery download and its hook
 installer are left out. The sync fails, and opens no PR, if setup adds an import, a process, network or exec call, or a
 non-Unbound URL that `scripts/hook_allowlist.json` doesn't list. Review the new code, and add it to that file only if it
-talks to Unbound alone. To sync by hand:
+talks to Unbound alone. A listed call can still be given new arguments, so review each sync PR's diff before merging.
+To sync by hand:
 
 ```bash
 python3 scripts/sync_hooks.py           # newest commit on setup's main

@@ -275,6 +275,10 @@ def test_login_prints_the_sign_in_link_before_it_waits(tmp_path):
     ["--domain", "getunbound.ai.example.com"],
     ["--backend-url", "https://backend.example.com"],
     ["--gateway-url", "http://api.getunbound.ai"],
+    ["--domain", "https://evil.example\\@gateway.getunbound.ai"],
+    ["--domain", "https://evil.example@gateway.getunbound.ai"],
+    ["--backend-url", "https://backend.getunbound.ai\\.evil.example"],
+    ["--gateway-url", "https://api.getunbound.ai\tevil"],
 ])
 def test_login_refuses_addresses_outside_getunbound_ai(tmp_path, args):
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "BROWSER": "true"}

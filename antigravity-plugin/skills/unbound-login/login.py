@@ -38,14 +38,20 @@ def _can_write_unbound_dir() -> bool:
         return False
 
 
+def _host(url: str) -> str:
+    # Browsers and Python can read "@", "\\" or spaces in an address as different hosts, so those never match.
+    if any(c in "@\\" or c.isspace() or not c.isprintable() for c in url):
+        return ""
+    return (urlparse(url).hostname or "").lower()
+
+
 def _is_unbound_url(url: str) -> bool:
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (host == "getunbound.ai" or host.endswith(".getunbound.ai"))
+    host = _host(url)
+    return urlparse(url).scheme == "https" and (host == "getunbound.ai" or host.endswith(".getunbound.ai"))
 
 
 def _is_this_machine(url: str) -> bool:
-    return (urlparse(url).hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
+    return _host(url) in ("localhost", "127.0.0.1", "::1")
 
 
 def _confirm_custom_domain(args, frontend_url: str, backend_url: str, gateway_url: str) -> bool:

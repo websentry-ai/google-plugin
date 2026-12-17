@@ -51,17 +51,16 @@ jobs:
           SHA: ${{ needs.test.outputs.commit }}
         run: |
           branch="sync/setup-${SHA:0:12}"
-          # Reuse a branch left by an earlier run whose PR call failed; skip if the branch already has a PR, open or closed.
-          if ! git ls-remote --exit-code --heads origin "$branch"; then
-            python3 scripts/sync_hooks.py "$SHA"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git switch -c "$branch"
-            git commit -am "Sync the Antigravity hook from websentry-ai/setup@${SHA:0:12}"
-            git push origin "$branch"
-          fi
+          # Skip if this pin already has a PR, open or closed.
           prs=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${branch}&state=all" --jq length)
           [ "$prs" = 0 ] || exit 0
+          # Rebuild the branch from the tested pin, so a branch left by an earlier run or pushed by hand is replaced.
+          python3 scripts/sync_hooks.py "$SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Sync the Antigravity hook from websentry-ai/setup@${SHA:0:12}"
+          git push --force origin "$branch"
           gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Sync the Antigravity hook from setup@${SHA:0:12}" \
             -f head="$branch" -f base=main \
-            -f body="Copies antigravity/hooks/unbound.py and setup.py from websentry-ai/setup@${SHA}, removes their runtime downloads and records their SHA-256 in vendor/UPSTREAM.json. The sync job ran sync_hooks.py --check and pytest on this pin."
+            -f body="Copies antigravity/hooks/unbound.py and setup.py from websentry-ai/setup@${SHA}, removes their runtime downloads and records their SHA-256 in vendor/UPSTREAM.json. The sync job ran sync_hooks.py --check and pytest on this pin. The allowlist check passes existing helper calls whatever they run, so review the vendor/ diff before merging."
