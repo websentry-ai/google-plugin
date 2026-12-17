@@ -159,13 +159,23 @@ def audit(text: str) -> Dict[str, List[str]]:
     tree = ast.parse(text)
     imports, calls, hosts = set(), set(), set()
     skip = _docstrings(tree)
+    # What each imported name stands for, so `import subprocess as p` and `from os import system` still count.
+    aliases: Dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                aliases[a.asname or a.name] = f"{node.module or ''}.{a.name}"
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imports.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom):
             imports.add(node.module or "")
         elif isinstance(node, ast.Call):
-            func = ast.unparse(node.func)
+            head, _, rest = ast.unparse(node.func).partition(".")
+            func = aliases.get(head, head) + ("." + rest if rest else "")
             risky = (func.split(".")[0] in RISKY_ROOTS or func in RISKY_NAMES or func.startswith(("os.exec", "os.spawn")))
             if risky and not func.startswith(SAFE_PREFIXES):
                 calls.add(ast.unparse(node))
