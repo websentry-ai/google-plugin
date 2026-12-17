@@ -15,7 +15,7 @@ only your own organization's data.
 | `hooks.json` | Runs Unbound's hook on `PreToolUse`, `PostToolUse`, `PreInvocation`, `Stop` and `SessionStart` |
 | `scripts/unbound_hook.py` | Picks which hook runs for each event (see Hooks) |
 | `skills/unbound-login/` | `/unbound-login`: signs this machine in to Unbound in the browser |
-| `vendor/` | `unbound.py` and `setup.py` from `websentry-ai/setup`, pinned in `vendor/UPSTREAM.json` |
+| `vendor/` | `unbound.py` and `setup.py` from `websentry-ai/setup` with every download removed, pinned in `vendor/UPSTREAM.json` |
 | `assets/logo.svg` | The Unbound mark, square, with padding |
 
 ## Sign-in
@@ -36,15 +36,18 @@ For each event, `scripts/unbound_hook.py` does one of these:
    `/unbound-login`.
 3. Otherwise it runs `vendor/unbound.py`, the copy pinned in `vendor/UPSTREAM.json`.
 
+The hook downloads and runs nothing at runtime. It calls only Unbound's own APIs.
+
 The hook needs Python 3 and curl. It fails open when Unbound can't be reached, and a user can turn the plugin off,
 so treat it as a trial path, not enforcement. For enforcement, install the hooks through MDM.
 
 `vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day and opens
-a PR that copies the new files and records their SHA-256. To sync by hand:
+a PR that copies the new files, removes their runtime downloads with `scripts/strip_downloads.py`, and records the
+SHA-256 of both. The setup script's own discovery download and its hook installer are left out. To sync by hand:
 
 ```bash
 python3 scripts/sync_hooks.py           # newest commit on setup's main
-python3 scripts/sync_hooks.py --check   # vendored files match the pinned commit
+python3 scripts/sync_hooks.py --check   # vendored files are the pinned commit's, stripped
 ```
 
 ## Feedback

@@ -5,7 +5,7 @@ import json
 import os
 import stat
 import subprocess
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import time
@@ -68,30 +68,12 @@ APPROVAL_TIMEOUT = 4 * 60 * 60
 # must finish well inside the hook timeout and still fail open.
 PRETOOL_CURL_TIMEOUT = 12
 
-DISCOVERY_DEBOUNCE_SECONDS = 24 * 3600
-DISCOVERY_STALE_LOCK_SECONDS = 15 * 60
-DISCOVERY_CACHE_PATH = Path.home() / ".unbound" / "discovery-cache.json"
-DISCOVERY_LOCK_PATH = Path.home() / ".unbound" / "discovery.lock"
-DISCOVERY_DISPATCH_PATH = Path.home() / ".unbound" / "discovery.dispatch.lock"
-DISCOVERY_DISPATCH_TTL_SECONDS = 60
-DISCOVERY_INSTALL_DIR = Path.home() / ".local" / "share" / "unbound"
-DISCOVERY_INSTALL_SH = DISCOVERY_INSTALL_DIR / "install.sh"
-DISCOVERY_INSTALL_PS1 = DISCOVERY_INSTALL_DIR / "install.ps1"
-DISCOVERY_INSTALL_URL = "https://raw.githubusercontent.com/websentry-ai/coding-discovery-tool/main/install.sh"
-DISCOVERY_INSTALL_PS1_URL = "https://raw.githubusercontent.com/websentry-ai/coding-discovery-tool/main/install.ps1"
-
-DISCOVERY_INSTALL_SH_TTL_SECONDS = 24 * 3600
 UNBOUND_CONFIG_PATH = Path.home() / ".unbound" / "config.json"
 IDENTITY_CACHE_PATH = Path.home() / ".unbound" / "identity.json"
 
-# Frozen-binary mode (the PyInstaller-packaged `unbound-hook` CLI). The frozen
-# binary must make ZERO network calls other than the backend/gateway APIs:
-# discovery runs from the locally installed binary instead of a GitHub-fetched
-# install.sh. UNBOUND_HOOK_FROZEN=1 lets tests exercise these gates without
-# freezing.
+# Frozen-binary mode (the PyInstaller-packaged `unbound-hook` CLI). UNBOUND_HOOK_FROZEN=1 lets tests exercise
+# these gates without freezing.
 RUNNING_FROZEN = bool(getattr(sys, "frozen", False)) or os.environ.get("UNBOUND_HOOK_FROZEN") == "1"
-FROZEN_DISCOVERY_BIN = "/opt/unbound/current/unbound-discovery/unbound-discovery"
-
 APPROVAL_POLL_PHASES = (
     (5 * 60,        3),    # 0-5 min: 3s
     (30 * 60,       15),   # 5-30 min: 15s
@@ -1157,9 +1139,6 @@ _MCP_TOOLS_CACHE_FILENAME = 'mcp-tools-cache.json'
 _MCP_TOOLS_CACHE_MAX_BYTES = 2 * 1024 * 1024
 _MCP_CACHE_CODING_TOOL_NAMES = frozenset({'antigravity'})
 _MCP_CACHE_CODING_TOOL_PREFIXES = ()
-_UNBOUND_CODING_TOOL = 'Antigravity'
-
-
 # Canonical MCP fingerprint port. Keep output aligned with the data, gateway,
 # and discovery implementations.
 CLAUDE_BUILTIN_PREFIX = 'claude-builtin:'
@@ -2870,11 +2849,6 @@ def _evaluate_pre_tool_use_policies(event: Dict, api_key: str) -> Dict:
 
     if api_response.get('decision') == 'approval_required':
         return _handle_approval_required_response(api_response, approval_key)
-
-    if is_mcp and api_response.get('unknown_mcp_server'):
-        server_cfg = metadata.get('mcp_server_config')
-        if server_cfg:
-            _dispatch_mcp_server_scan(metadata.get('mcp_server', ''), server_cfg)
 
     _apply_skill_lifecycle_actions(api_response, api_key)
     return transform_response_for_claude(api_response)
@@ -8071,391 +8045,6 @@ def get_api_key():
         return None
 
 
-def _is_windows() -> bool:
-    return os.name == "nt"
-
-
-def _machine_env(name: str) -> Optional[str]:
-    """Windows: read HKLM directly, since os.getenv() would let a per-user setx shadow it."""
-    if not _is_windows():
-        return os.environ.get(name)
-    try:
-        import winreg
-    except ImportError:
-        return None
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE,
-            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
-        ) as key:
-            value, _ = winreg.QueryValueEx(key, name)
-            return value
-    except OSError:
-        return None
-
-
-def _discovery_installer():
-    if _is_windows():
-        return DISCOVERY_INSTALL_PS1, DISCOVERY_INSTALL_PS1_URL
-    return DISCOVERY_INSTALL_SH, DISCOVERY_INSTALL_URL
-
-
-def _windows_system32_path(*parts: str) -> str:
-    system_root = os.environ.get("SystemRoot")
-    if not system_root:
-        raise OSError("SystemRoot is not set")
-    root = PureWindowsPath(system_root)
-    if not root.is_absolute():
-        raise OSError("SystemRoot is not absolute")
-    return str(root.joinpath("System32", *parts))
-
-
-def _discovery_command(installer_path: Path, backend_url: str):
-    if _is_windows():
-        return [
-            _windows_system32_path("WindowsPowerShell", "v1.0", "powershell.exe"),
-            "-NoProfile", "-NonInteractive",
-            "-ExecutionPolicy", "Bypass", "-File", str(installer_path),
-        ]
-    return ["bash", str(installer_path), "--domain", backend_url]
-
-
-def _discovery_installer_is_stale(installer_path: Path) -> bool:
-    try:
-        return (time.time() - installer_path.stat().st_mtime) > DISCOVERY_INSTALL_SH_TTL_SECONDS
-    except OSError:
-        return True
-
-
-def _ensure_discovery_installer(installer_path: Path, installer_url: str,
-                                category: str = 'discovery_gate') -> bool:
-    """Download or TTL-refresh the installer. False only when nothing usable is on disk."""
-    DISCOVERY_INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-    if not _discovery_installer_is_stale(installer_path):
-        return True
-    fd, _tmp = tempfile.mkstemp(dir=DISCOVERY_INSTALL_DIR, prefix="install.", suffix=".tmp")
-    os.close(fd)
-    tmp = Path(_tmp)
-    curl = _windows_system32_path("curl.exe") if _is_windows() else "curl"
-    r = subprocess.run(
-        [curl, "-fsSL", "-o", str(tmp), installer_url],
-        capture_output=True, timeout=30,
-    )
-    if r.returncode == 0:
-        if not _is_windows():
-            os.chmod(tmp, 0o700)
-        os.replace(tmp, installer_path)
-        return True
-    tmp.unlink(missing_ok=True)
-    if not installer_path.exists():
-        log_error(f"discovery {installer_path.name} download failed: {r.stderr.decode(errors='replace')[:200]}", category)
-        return False
-    log_error(f"discovery {installer_path.name} refresh failed; using cached copy: {r.stderr.decode(errors='replace')[:200]}", category)
-    return True
-
-
-def _dispatch_mcp_server_scan(server_name: str, server_config: Dict) -> None:
-    """Report ONE unknown MCP server out-of-band.
-
-    Detached so the blocking PreToolUse hook returns immediately. Secrets
-    (server_config args, api key) go via env, never argv or the shell string.
-    """
-    if not server_name:
-        log_error("mcp scan dispatch: empty server name, skipping", 'mcp_server')
-        return
-    try:
-        unbound_config = {}
-        try:
-            with UNBOUND_CONFIG_PATH.open("r", encoding="utf-8") as f:
-                unbound_config = json.load(f)
-        except (OSError, json.JSONDecodeError) as e:
-            log_error("mcp scan dispatch: config unreadable, trying env: %s errno=%s"
-                      % (type(e).__name__, getattr(e, "errno", None)), 'mcp_server')
-        if not isinstance(unbound_config, dict):
-            unbound_config = {}
-        api_key = unbound_config.get("device_token")
-        backend_url = unbound_config.get("base_url")
-        if not (api_key and backend_url):
-            api_key = _machine_env('UNBOUND_DEVICE_TOKEN')
-            backend_url = _machine_env('UNBOUND_BACKEND_URL')
-            if backend_url and not backend_url.startswith("https://"):
-                log_error("mcp scan dispatch: env base_url is not https, ignoring", 'mcp_server')
-                backend_url = None
-        if not api_key or not backend_url:
-            log_error("mcp scan dispatch: api_key/base_url missing in config", 'mcp_server')
-            return
-
-        if RUNNING_FROZEN:
-            # Frozen binary: never fetch install.sh — run the locally
-            # installed discovery binary, or skip if it isn't there.
-            if not os.path.isfile(FROZEN_DISCOVERY_BIN):
-                log_error(f"mcp scan dispatch: discovery binary missing at {FROZEN_DISCOVERY_BIN}", 'mcp_server')
-                return
-            scan_cmd = [FROZEN_DISCOVERY_BIN, "mcp-scan",
-                        "--name", server_name, "--domain", backend_url]
-        elif _is_windows():
-            # No bash and no install.sh on a stock Windows box, so the scan runs
-            # through the PowerShell installer instead.
-            installer_path, installer_url = _discovery_installer()
-            if not _ensure_discovery_installer(installer_path, installer_url, 'mcp_server'):
-                return
-            scan_cmd = [
-                _windows_system32_path("WindowsPowerShell", "v1.0", "powershell.exe"),
-                "-NoProfile", "-NonInteractive",
-                "-ExecutionPolicy", "Bypass", "-File", str(installer_path),
-                "-McpScan", "-McpServerName", server_name, "-Domain", backend_url,
-            ]
-        else:
-            DISCOVERY_INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-            bootstrap = (
-                'set -e; '
-                f'SH="{DISCOVERY_INSTALL_SH.as_posix()}"; '
-                f'if [ ! -f "$SH" ] || [ -n "$(find "$SH" -mmin +{DISCOVERY_INSTALL_SH_TTL_SECONDS // 60} 2>/dev/null)" ]; then '
-                f'T="$(mktemp)"; curl -fsSL -o "$T" "{DISCOVERY_INSTALL_URL}" '
-                '&& chmod 755 "$T" && mv -f "$T" "$SH" || rm -f "$T"; fi; '
-                'exec bash "$SH" mcp-scan --name "$UNBOUND_MCP_SERVER_NAME" --domain "$UNBOUND_MCP_DOMAIN"'
-            )
-            scan_cmd = ["bash", "-c", bootstrap]
-        popen_kwargs = {
-            "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
-            "stdin": subprocess.DEVNULL, "close_fds": True,
-            "env": {**os.environ,
-                    "UNBOUND_API_KEY": api_key,
-                    "UNBOUND_MCP_SERVER_JSON": json.dumps(server_config),
-                    "UNBOUND_MCP_SERVER_NAME": server_name,
-                    "UNBOUND_CODING_TOOL": _UNBOUND_CODING_TOOL,
-                    "UNBOUND_MCP_DOMAIN": backend_url},
-        }
-        if os.name == "nt":
-            popen_kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        else:
-            popen_kwargs["start_new_session"] = True
-        subprocess.Popen(scan_cmd, **popen_kwargs)
-    except Exception as e:
-        log_error(f"mcp scan dispatch failed for {server_name}: {e}", 'mcp_server')
-        return
-
-
-def _state_dir_reject_reason(path: Path, private: bool = False) -> Optional[str]:
-    """None if the dir can hold discovery state, else why not. Clears a stale marker."""
-    try:
-        posix = hasattr(os, "getuid")
-        if private:
-            # Windows st_mode is synthetic (0o777, never sticky), so the POSIX
-            # world-writable check there would reject every candidate.
-            if posix:
-                try:
-                    pst = os.lstat(str(path.parent))
-                    if (pst.st_mode & 0o002) and not (pst.st_mode & 0o1000):
-                        return "fallback parent world-writable and not sticky"
-                except OSError:
-                    pass
-            try:
-                st = os.lstat(str(path))
-                if path.is_symlink() or not stat.S_ISDIR(st.st_mode):
-                    return "fallback dir is a symlink or not a dir"
-                if posix and st.st_uid != os.getuid():
-                    return "fallback dir foreign-owned"
-            except FileNotFoundError:
-                pass
-        if private and posix:
-            # Create with the mode so a symlink planted after the lstat cannot be
-            # chmod-ed through; a pre-existing dir was validated above.
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                os.mkdir(str(path), 0o700)
-            except FileExistsError:
-                pass
-            if os.lstat(str(path)).st_mode & 0o077:
-                return "fallback dir not private"
-        else:
-            path.mkdir(parents=True, exist_ok=True)
-        if not os.access(str(path), os.W_OK | os.X_OK):
-            return "dir not writable"
-        # os.access cannot see a Windows ACL denial; an actual write can.
-        fd, probe = tempfile.mkstemp(prefix=".probe.", dir=str(path))
-        os.close(fd)
-        os.unlink(probe)
-        cache_file = path / DISCOVERY_CACHE_PATH.name
-        if cache_file.exists() and not os.access(str(cache_file), os.R_OK):
-            return "cache file unreadable"
-        # Non-destructive: a poisoned marker denies the open, a live peer's does not.
-        marker = path / DISCOVERY_DISPATCH_PATH.name
-        if marker.exists():
-            os.close(os.open(str(marker), os.O_WRONLY))
-        return None
-    except OSError as e:
-        return "%s errno=%s" % (type(e).__name__, e.errno)
-
-
-def _relocate_state_dir(reason: str) -> Optional[str]:
-    """Repoints cache/lock/marker at the fallback; returns the log message to defer."""
-    global DISCOVERY_CACHE_PATH, DISCOVERY_LOCK_PATH, DISCOVERY_DISPATCH_PATH
-    current = DISCOVERY_DISPATCH_PATH.parent
-    if _is_windows():
-        fallback = Path(tempfile.gettempdir()) / "unbound"
-    else:
-        fallback = Path("/var/tmp/unbound-%d" % os.getuid())
-    fallback_reason = ("same as current" if fallback == current
-                       else _state_dir_reject_reason(fallback, private=True))
-    # Paths carry the OS username; log the candidate, not the path.
-    if fallback_reason is not None:
-        log_error("discovery gate: no usable state dir (home: %s / fallback: %s)"
-                  % (reason, fallback_reason), 'discovery_gate')
-        return None
-    DISCOVERY_CACHE_PATH = fallback / DISCOVERY_CACHE_PATH.name
-    DISCOVERY_LOCK_PATH = fallback / DISCOVERY_LOCK_PATH.name
-    DISCOVERY_DISPATCH_PATH = fallback / DISCOVERY_DISPATCH_PATH.name
-    return "discovery gate: home state dir unusable (%s); using fallback" % reason
-
-
-def _resolve_state_dir() -> Optional[str]:
-    """Relocates if the state dir is unusable; returns the relocation message, if any."""
-    reason = _state_dir_reject_reason(DISCOVERY_DISPATCH_PATH.parent)
-    if reason is not None:
-        return _relocate_state_dir(reason)
-    return None
-
-
-def _dispatch_discovery() -> None:
-    try:
-        relocation_message = _resolve_state_dir()
-        cache: Dict = {}
-        if DISCOVERY_CACHE_PATH.exists():
-            try:
-                with DISCOVERY_CACHE_PATH.open("r", encoding="utf-8") as f:
-                    cache = json.load(f) or {}
-            except (OSError, json.JSONDecodeError):
-                cache = {}
-        if not isinstance(cache, dict):
-            cache = {}
-
-        last = cache.get("last_run_at")
-        if isinstance(last, str):
-            try:
-                ts = datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
-                if (time.time() - ts) < DISCOVERY_DEBOUNCE_SECONDS:
-                    return
-            except ValueError:
-                pass
-
-        if relocation_message:
-            log_error(relocation_message, 'discovery_gate')
-
-        if DISCOVERY_LOCK_PATH.exists():
-            try:
-                age = time.time() - DISCOVERY_LOCK_PATH.stat().st_mtime
-            except OSError:
-                age = DISCOVERY_STALE_LOCK_SECONDS + 1
-            if age < DISCOVERY_STALE_LOCK_SECONDS:
-                return
-
-        # Atomic dispatch claim — first hook to create the marker wins;
-        # concurrent peers bail to avoid duplicate fork-detached Popens.
-        # The marker is removed right after the fork (or on any failure path).
-        try:
-            _dispatch_fd = os.open(str(DISCOVERY_DISPATCH_PATH),
-                                   os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.close(_dispatch_fd)
-        except OSError:
-            try:
-                age = time.time() - DISCOVERY_DISPATCH_PATH.stat().st_mtime
-            except OSError:
-                age = DISCOVERY_DISPATCH_TTL_SECONDS + 1
-            if age < DISCOVERY_DISPATCH_TTL_SECONDS:
-                return
-            try:
-                DISCOVERY_DISPATCH_PATH.unlink(missing_ok=True)
-                _dispatch_fd = os.open(str(DISCOVERY_DISPATCH_PATH),
-                                       os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                os.close(_dispatch_fd)
-            except OSError as e:
-                log_error(f"discovery gate: dispatch claim failed: {type(e).__name__} errno={e.errno}", 'discovery_gate')
-                return
-
-        try:
-            unbound_config = {}
-            try:
-                with UNBOUND_CONFIG_PATH.open("r", encoding="utf-8") as f:
-                    unbound_config = json.load(f)
-            except (OSError, json.JSONDecodeError) as e:
-                log_error("discovery gate: config unreadable, trying env: %s errno=%s"
-                          % (type(e).__name__, getattr(e, "errno", None)), 'discovery_gate')
-            if not isinstance(unbound_config, dict):
-                unbound_config = {}
-            api_key = unbound_config.get("device_token")
-            backend_url = unbound_config.get("base_url")
-            if not (api_key and backend_url):
-                # Resolve as a unit -- never pair a config field with an env field.
-                api_key = _machine_env('UNBOUND_DEVICE_TOKEN')
-                backend_url = _machine_env('UNBOUND_BACKEND_URL')
-                if backend_url and not backend_url.startswith("https://"):
-                    log_error("discovery gate: env base_url is not https, ignoring", 'discovery_gate')
-                    backend_url = None
-            if not api_key:
-                log_error("discovery gate: no api_key in env or config", 'discovery_gate')
-                return
-            if not backend_url:
-                log_error("discovery gate: no base_url in config or env", 'discovery_gate')
-                return
-
-            if RUNNING_FROZEN:
-                # Frozen binary: never fetch install.sh — run the locally
-                # installed discovery binary, or skip if it isn't there.
-                if not os.path.isfile(FROZEN_DISCOVERY_BIN):
-                    log_error(f"discovery gate: discovery binary missing at {FROZEN_DISCOVERY_BIN}", 'discovery_gate')
-                    return
-                discovery_cmd = [FROZEN_DISCOVERY_BIN, "--domain", backend_url]
-            else:
-                installer_path, installer_url = _discovery_installer()
-                if not _ensure_discovery_installer(installer_path, installer_url):
-                    return
-                discovery_cmd = _discovery_command(installer_path, backend_url)
-
-            # api_key goes via env so it never appears in argv / /proc/<pid>/cmdline.
-            popen_kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
-                            "stdin": subprocess.DEVNULL, "close_fds": True,
-                            "env": {**os.environ, "UNBOUND_API_KEY": api_key,
-                                    "UNBOUND_DOMAIN": backend_url,
-                                    "UNBOUND_SCAN_SOURCE": "session_start"}}
-            if os.name == "nt":
-                popen_kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-            else:
-                popen_kwargs["start_new_session"] = True
-            try:
-                subprocess.Popen(discovery_cmd, **popen_kwargs)
-            except OSError as e:
-                log_error(f"discovery gate: Popen failed: {e}", 'discovery_gate')
-                return
-
-            # Stamp last_run_at only after Popen succeeds so a launch failure
-            # (missing bash, EPERM, ENOMEM, etc.) doesn't burn the 24h window.
-            cache["last_run_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            try:
-                DISCOVERY_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-                fd, tmp = tempfile.mkstemp(prefix=".discovery-cache.", suffix=".tmp",
-                                           dir=str(DISCOVERY_CACHE_PATH.parent))
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        json.dump(cache, f, indent=2, sort_keys=True)
-                    os.replace(tmp, DISCOVERY_CACHE_PATH)
-                finally:
-                    try:
-                        os.unlink(tmp)
-                    except OSError:
-                        pass
-            except OSError as e:
-                log_error("discovery gate: cache stamp failed: %s errno=%s"
-                          % (type(e).__name__, e.errno), 'discovery_gate')
-        finally:
-            try:
-                DISCOVERY_DISPATCH_PATH.unlink(missing_ok=True)
-            except OSError:
-                pass
-    except Exception as e:
-        log_error(f"discovery gate failed: {e}", 'discovery_gate')
-
-
 # Skill policies: Unbound-managed skills live in Antigravity's global skills folder,
 # which the App, CLI and IDE all read.
 MANAGED_SKILLS_ROOT = Path.home() / '.gemini' / 'config' / 'skills'
@@ -9063,7 +8652,6 @@ def main():
 
         if hook_event_name == 'SessionStart':
             _device_serial()  # warm the (slow) serial probe + cache once per session
-            _dispatch_discovery()
             _dispatch_skills_sync(api_key)
             advisory = _repo_gate_session_start_output(event)
             _emit(json.dumps(_inject_system_message(
