@@ -96,7 +96,7 @@ def test_hooks_json_runs_the_launcher_on_every_event():
 def test_vendored_hook_matches_its_pin():
     pin = json.loads((PLUGIN / "vendor" / "UPSTREAM.json").read_text())
     assert re.fullmatch(r"[0-9a-f]{40}", pin["commit"])
-    for name, digest in pin["sha256"].items():
+    for name, digest in pin["vendored_sha256"].items():
         assert hashlib.sha256((PLUGIN / "vendor" / name).read_bytes()).hexdigest() == digest
 
 
@@ -327,3 +327,42 @@ def test_custom_domain_login_only_allows_this_machine(tmp_path):
     assert "this machine" in proc.stdout
     assert "api-key-callback" not in proc.stdout
     assert not (tmp_path / ".unbound").exists()
+
+
+def _hook_curl_calls(home: Path, event: dict) -> list:
+    """Every curl call the vendored hook makes for one event, from a fake curl that answers like the gateway."""
+    (home / ".unbound").mkdir(exist_ok=True)
+    (home / ".unbound" / "config.json").write_text(json.dumps(
+        {"device_token": "t", "base_url": "https://backend.getunbound.ai", "gateway_url": "https://api.getunbound.ai"}))
+    (home / ".gemini" / "config").mkdir(parents=True, exist_ok=True)
+    (home / ".gemini" / "config" / "mcp_config.json").write_text(
+        json.dumps({"mcpServers": {"newserver": {"command": "node", "args": ["server.js"]}}}))
+    bin_dir = home / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log = home / "curl.log"
+    (bin_dir / "curl").write_text(
+        f'#!/bin/sh\necho "$*" | tr "\\n" " " >> "{log}"\necho >> "{log}"\n'
+        'echo \'{"decision": "allow", "unknown_mcp_server": true}\'\n')
+    (bin_dir / "curl").chmod(0o755)
+    env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+    subprocess.run([sys.executable, str(PLUGIN / "scripts" / "unbound_hook.py")], input=json.dumps(event).encode(),
+                   capture_output=True, env=env, cwd=home, timeout=60, check=True)
+    time.sleep(3)  # detached children the hook starts write their calls after it exits
+    return log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize("event", [
+    {"hookEventName": "SessionStart", "conversationId": "c1"},
+    {"hookEventName": "PreToolUse", "conversationId": "c1",
+     "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "newserver", "ToolName": "list_items"}}},
+])
+def test_hook_downloads_nothing_at_runtime(tmp_path, event):
+    # Google's plugin review rejects runtime downloads, so the hook may only call Unbound's own APIs.
+    calls = _hook_curl_calls(tmp_path, event)
+    assert not [c for c in calls if "getunbound.ai" not in c], calls
+
+
+def test_vendored_files_fetch_nothing():
+    for path in (PLUGIN / "vendor").glob("*.py"):
+        text = path.read_text()
+        assert "raw.githubusercontent.com" not in text and "install.sh" not in text, path.name

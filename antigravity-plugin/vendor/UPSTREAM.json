@@ -8,5 +8,9 @@
   "sha256": {
     "unbound.py": "488d8f18935b3b000b21a0301b378bfb9eb77303e53a12193234fe0e81006f74",
     "setup.py": "4cf4753c86756dac7d3705c556820c3608f7434beb7662a3afd633aed18c7ca9"
+  },
+  "vendored_sha256": {
+    "unbound.py": "993625cfa5fadb0a5f3315a50c2180fe4826d302e93bad77747e796b71af0676",
+    "setup.py": "3f7d8098ea8c9abdc6dba7f7c77992858542ec15a10faa6f7b442f8d4a100a87"
   }
 }
