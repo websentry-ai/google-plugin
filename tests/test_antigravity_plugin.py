@@ -366,3 +366,47 @@ def test_vendored_files_fetch_nothing():
     for path in (PLUGIN / "vendor").glob("*.py"):
         text = path.read_text()
         assert "raw.githubusercontent.com" not in text and "install.sh" not in text, path.name
+
+
+SCRIPTS = PLUGIN.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import strip_downloads  # noqa: E402
+import sync_hooks  # noqa: E402
+
+
+def test_vendored_files_pass_the_allowlist():
+    for name in ("unbound.py", "setup.py"):
+        strip_downloads._check_allowlist(name, (PLUGIN / "vendor" / name).read_text())
+
+
+@pytest.mark.parametrize("added", [
+    "import requests\n",
+    "subprocess.run(['wget', 'https://example.com/x.sh'])\n",
+    "URL = 'https://example.com/x.sh'\n",
+    "os.system('sh x.sh')\n",
+    "exec(open('x.py').read())\n",
+])
+def test_sync_fails_on_new_download_code(added):
+    # A new way to fetch or run code in setup's hook must stop the sync, not land in a sync PR.
+    upstream = (PLUGIN / "vendor" / "setup.py").read_text() + added
+    login = (PLUGIN / "skills" / "unbound-login" / "login.py").read_text()
+    with pytest.raises(SystemExit, match="hook_allowlist.json"):
+        strip_downloads.strip("setup.py", upstream.encode(), login)
+
+
+def test_sync_keeps_the_pin_when_shipped_code_is_unchanged(tmp_path, monkeypatch):
+    vendor = tmp_path / "vendor"
+    shutil.copytree(PLUGIN / "vendor", vendor)
+    monkeypatch.setattr(sync_hooks, "VENDOR", vendor)
+    monkeypatch.setattr(sync_hooks, "UPSTREAM", vendor / "UPSTREAM.json")
+    monkeypatch.setattr(sync_hooks, "_fetch", lambda sha: {n: b"upstream" for n in sync_hooks.FILES})
+    shipped = {n: (vendor / n).read_bytes() for n in sync_hooks.FILES}
+    pin = (vendor / "UPSTREAM.json").read_text()
+
+    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: shipped)
+    sync_hooks.sync("a" * 40)
+    assert (vendor / "UPSTREAM.json").read_text() == pin
+
+    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: {**shipped, "setup.py": shipped["setup.py"] + b"\n"})
+    sync_hooks.sync("b" * 40)
+    assert json.loads((vendor / "UPSTREAM.json").read_text())["commit"] == "b" * 40

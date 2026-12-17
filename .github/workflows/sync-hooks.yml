@@ -1,6 +1,7 @@
 name: sync-hooks
 
 # Opens a PR when Unbound's Antigravity hook changes on websentry-ai/setup's main (each prod release lands there).
+# The run fails, and opens no PR, when the new hook has code that scripts/hook_allowlist.json doesn't list.
 on:
   schedule:
     - cron: "30 3 * * *"
