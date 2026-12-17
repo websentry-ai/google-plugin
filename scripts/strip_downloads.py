@@ -173,6 +173,8 @@ def audit(text: str) -> Dict[str, List[str]]:
             imports.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom):
             imports.add(node.module or "")
+            # A wildcard hides which names it brings in, so it is listed apart and needs its own review.
+            imports.update(f"{node.module or ''}.*" for a in node.names if a.name == "*")
         elif isinstance(node, ast.Call):
             head, _, rest = ast.unparse(node.func).partition(".")
             func = aliases.get(head, head) + ("." + rest if rest else "")
