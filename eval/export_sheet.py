@@ -31,8 +31,8 @@ def _golden_answer(case: dict, run: dict | None) -> str:
         return case["expected"]
     facts = []
     for kind, values in run["truth"]:
-        if kind == "amount" and values:
-            facts.append(f"{values[1]}: {values[0]:,.2f}")
+        if kind == "amounts" and values:
+            facts.append(", ".join(f"{name}: {value:,.2f}" for value, name in values))
         elif values:
             facts.append(", ".join(str(v) for v in values))
     return f"{case['expected']} Expected: {'; '.join(facts)}." if facts else case["expected"]

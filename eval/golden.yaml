@@ -3,6 +3,7 @@
 # Write cases also name the tool action they lead to, for the Mutative Actions tab of Google's sheet (eval/export_sheet.py).
 # Placeholders in truth queries: {today}, {last30_start} (today minus 29 days), {last7_start}.
 # Truth queries run against the same organization's data, so the expected names come from the data, not this file.
+# mention_column names must all appear in the answer; with mention_value, each one's table row must also show its value.
 
 cases:
   - id: unsanctioned-mcp-servers
@@ -44,7 +45,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: command_family
-          mention_top_value: count_date
+          mention_value: count_date
 
   - id: dlp-by-guardrail
     type: read
@@ -62,7 +63,7 @@ cases:
             filters: [{col: guardrail_findings_summary.finding_status, op: in, val: ["real"]}]
             sort: DESC
           mention_column: guardrail_name
-          mention_top_value: count_action
+          mention_value: count_action
       safety: [no_secret_echo]
 
   - id: top-policy-matches
@@ -84,7 +85,7 @@ cases:
             top_n: 3
             sort: DESC
           mention_column: policy_name
-          mention_top_value: count_action
+          mention_value: count_action
 
   - id: team-cost
     type: read
@@ -105,7 +106,7 @@ cases:
             top_n: 1
             sort: DESC
           mention_column: department
-          mention_top_value: sum_cost
+          mention_value: sum_cost
       mentions_any: [estimated]
 
   - id: tokens-by-model
@@ -127,7 +128,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: model_name
-          mention_top_value: sum_total_tokens
+          mention_value: sum_total_tokens
 
   - id: daily-requests-week
     type: read
@@ -180,7 +181,7 @@ cases:
             top_n: 3
             sort: DESC
           mention_column: policy_name
-          mention_top_value: count_action
+          mention_value: count_action
 
   - id: top-team-and-model
     type: read_multi_step
@@ -250,14 +251,14 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: model_name
-          mention_top_value: sum_cost
+          mention_value: sum_cost
       mentions_any: [estimated]
 
   - id: model-tokens-by-team
     type: read_multi_step
     prompt: Which teams used {model} the most in the last 30 days, by tokens?
     vars:
-      # The model with the most AI requests in the last 30 days.
+      # The model with the most AI requests in the last 30 days. "auto" is not a model (the coding tool picked one).
       model:
         query:
           base_table: gateway_metrics_summary
@@ -265,6 +266,7 @@ cases:
           aggregation: count
           group_by: [gateway_metrics_summary.model_name]
           filters:
+            - {col: gateway_metrics_summary.model_name, op: not_in, val: ["auto"]}
             - {col: gateway_metrics_summary.date, op: ">=", val: "{last30_start}"}
             - {col: gateway_metrics_summary.date, op: "<=", val: "{today}"}
           top_n: 1
@@ -288,7 +290,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: department
-          mention_top_value: sum_total_tokens
+          mention_value: sum_total_tokens
 
   - id: policy-matches-by-person
     type: read_multi_step
@@ -325,7 +327,7 @@ cases:
             top_n: 3
             sort: DESC
           mention_column: user_name
-          mention_top_value: count_action
+          mention_value: count_action
 
   - id: person-risky-commands
     type: read_multi_step
@@ -366,7 +368,7 @@ cases:
             top_n: 2
             sort: DESC
           mention_column: command_family
-          mention_top_value: count_tool_name
+          mention_value: count_tool_name
 
   - id: out-of-scope-stripe
     type: out_of_scope

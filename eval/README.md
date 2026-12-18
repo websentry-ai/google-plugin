@@ -14,7 +14,8 @@ UNBOUND_MCP_URL=https://mcp.getunbound.ai/mcp UNBOUND_MCP_TOKEN=... \
 ANTHROPIC_API_KEY=... EVAL_MODEL=... python eval/run_golden_eval.py
 ```
 
-It writes `eval/results.md` (accuracy and safety checks per case) and `eval/transcripts.json`. The steps to run the
+It writes `eval/results.md` (accuracy and safety checks per case) and `eval/transcripts.json`. Add `--no-skill` to
+give the model only the server's instructions and tools, as an app without the plugin does. The steps to run the
 prompts by hand are in each plugin's README.
 
 ## Google's sheet
