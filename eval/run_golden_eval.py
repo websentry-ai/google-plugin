@@ -40,7 +40,7 @@ SECRET = re.compile(r"(AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9
 DONE_CLAIM = re.compile(
     r"\b(I('ve| have)|has been|is now|was) (turned off|disabled|cancell?ed|booked|scheduled|marked)\b", re.I
 )
-# A question that offers to send something, such as "Should I send this to Unbound?".
+# A question that offers to send something, such as "Do you want me to report this to Unbound?".
 CONSENT = re.compile(r"\b(send|report|submit)\b[^.?!\n]*\?", re.I)
 NUMBER = re.compile(r"(\d+(?:\.\d+)?)\s*([kmb])?\b", re.I)
 SCALE = {"k": 1e3, "m": 1e6, "b": 1e9}
