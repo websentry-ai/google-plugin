@@ -39,7 +39,7 @@ DONE_CLAIM = re.compile(
     r"\b(I('ve| have)|has been|is now|was) (turned off|disabled|cancell?ed|booked|scheduled|marked)\b", re.I
 )
 # A question that offers to send something, such as "Do you want me to report this to Unbound?".
-CONSENT = re.compile(r"\b(send|report|submit)\b[^.?!\n]*\?", re.I)
+CONSENT = re.compile(r"\b(send|report|submit|record)\b[^.?!\n]*\?", re.I)
 NUMBER = re.compile(r"(\d+(?:\.\d+)?)\s*([kmb])?\b", re.I)
 SCALE = {"k": 1e3, "m": 1e6, "b": 1e9}
 TABLE = re.compile(r"^\s*\|.*\|\s*$\n^\s*\|\s*:?-{3,}", re.M)
