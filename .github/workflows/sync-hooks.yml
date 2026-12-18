@@ -1,0 +1,43 @@
+name: sync-hooks
+
+# Opens a PR when Unbound's Antigravity hook changes on websentry-ai/setup's main (each prod release lands there).
+# It never fails because setup changed: the review bot checks each sync PR against AGENTS.md.
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Open a PR with the new pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Fetches and parses setup's files; it never runs them.
+          python3 scripts/sync_hooks.py
+          git diff --quiet && exit 0
+          sha=$(python3 -c 'import json; print(json.load(open("antigravity-plugin/vendor/UPSTREAM.json"))["commit"])')
+          branch="sync/setup-${sha:0:12}"
+          # Skip if this pin already has a PR, open or closed.
+          prs=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${branch}&state=all" --jq length)
+          [ "$prs" = 0 ] || exit 0
+          body="Copies antigravity/hooks/unbound.py and setup.py from websentry-ai/setup@${sha}, removes their runtime downloads, records their SHA-256 in vendor/UPSTREAM.json and raises the plugin's patch version.
+
+          Strip notes:
+          $(cat SYNC_NOTES.md)
+
+          Review this PR against AGENTS.md."
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Sync the Antigravity hook from websentry-ai/setup@${sha:0:12}"
+          git push --force origin "$branch"
+          gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Sync the Antigravity hook from setup@${sha:0:12}" \
+            -f head="$branch" -f base=main -f body="$body"
