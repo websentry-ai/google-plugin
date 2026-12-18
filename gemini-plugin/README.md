@@ -20,7 +20,7 @@ organization's data.
 | `CHANGELOG.md` | What changed in each version |
 | `LICENSE` | MIT |
 
-`LICENSE` is a copy of the root `LICENSE`. Edit the root file, then run `python scripts/sync_shared.py`. There are no
+`LICENSE` is a copy of the root `LICENSE`; `pytest -q` fails if they differ. There are no
 skills, hooks or rules files: Unbound's MCP server carries the instructions for its tools, including asking the user
 before it sends feedback.
 

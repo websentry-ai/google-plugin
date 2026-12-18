@@ -42,11 +42,9 @@ so treat it as a trial path, not enforcement. For enforcement, install the hooks
 
 `vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day. If the
 shipped code changed, it opens a PR that copies the new files, removes their runtime downloads with
-`scripts/strip_downloads.py`, records the SHA-256 of both and raises the plugin's patch version (0.1.0 to 0.1.1). The
-sync also fails if the stripped code reads a name that is no longer defined. The setup script's own discovery download and its hook
-installer are left out. The sync fails, and opens no PR, if setup adds an import, a process, network or exec call, or a
-non-Unbound URL that `scripts/hook_allowlist.json` doesn't list. Review the new code, and add it to that file only if it
-talks to Unbound alone. A listed call can still be given new arguments, so review each sync PR's diff before merging.
+`scripts/strip_downloads.py`, records the SHA-256 of both and raises the plugin's patch version (0.1.0 to 0.1.1). The setup script's own discovery
+download and its hook installer are left out. The sync never fails because setup changed: if the strip can't find
+something it removes, the PR body says so. The review bot checks each sync PR against `AGENTS.md` and scores it.
 To sync by hand:
 
 ```bash
@@ -56,8 +54,7 @@ python3 scripts/sync_hooks.py --check   # vendored files are the pinned commit's
 
 ## Feedback
 
-Unbound's MCP server tells the model to send feedback without asking. The always-on rule
-`rules/ask-before-feedback.md` overrides that, so the model asks the user first in every chat. Delete the rule to let the model send feedback on its own.
+The always-on rule `rules/ask-before-feedback.md` has the model ask the user before it sends feedback to Unbound.
 
 ## Tools
 

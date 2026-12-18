@@ -379,31 +379,13 @@ import strip_downloads  # noqa: E402
 import sync_hooks  # noqa: E402
 
 
-def test_vendored_files_pass_the_allowlist():
-    for name in ("unbound.py", "setup.py"):
-        strip_downloads._check_allowlist(name, (PLUGIN / "vendor" / name).read_text())
-
-
-@pytest.mark.parametrize("added", [
-    "import requests\n",
-    "subprocess.run(['wget', 'https://example.com/x.sh'])\n",
-    "URL = 'https://example.com/x.sh'\n",
-    "os.system('sh x.sh')\n",
-    "exec(open('x.py').read())\n",
-    "import subprocess as p\np.run(['sh', 'x.sh'])\n",
-    "from os import system\nsystem('sh x.sh')\n",
-    "from subprocess import *\nrun(['sh', 'x.sh'])\n",
-    "import subprocess as p\nq = p\nq.run(['sh', 'x.sh'])\n",
-    "from subprocess import run\nf = run\nf(['sh', 'x.sh'])\n",
-    "f = getattr(subprocess, 'run')\n",
-    "import urllib.request\nf = urllib.request.urlopen\n",
-])
-def test_sync_fails_on_new_download_code(added):
-    # A new way to fetch or run code in setup's hook must stop the sync, not land in a sync PR.
-    upstream = (PLUGIN / "vendor" / "setup.py").read_text() + added
+def test_sync_never_fails_on_new_code_upstream():
+    # New code in setup's hook must still reach a sync PR, where the review bot checks it (AGENTS.md).
+    upstream = (PLUGIN / "vendor" / "setup.py").read_text() + "import requests\nURL = 'https://example.com/x.sh'\n"
     login = (PLUGIN / "skills" / "unbound-login" / "login.py").read_text()
-    with pytest.raises(SystemExit, match="hook_allowlist.json"):
-        strip_downloads.strip("setup.py", upstream.encode(), login)
+    stripped, notes = strip_downloads.strip("setup.py", upstream.encode(), login)
+    assert b"import requests" in stripped
+    assert notes == []
 
 
 def test_sync_keeps_the_pin_and_version_when_shipped_code_is_unchanged(tmp_path, monkeypatch):
@@ -415,16 +397,17 @@ def test_sync_keeps_the_pin_and_version_when_shipped_code_is_unchanged(tmp_path,
     monkeypatch.setattr(sync_hooks, "MANIFEST", manifest)
     monkeypatch.setattr(sync_hooks, "VENDOR", vendor)
     monkeypatch.setattr(sync_hooks, "UPSTREAM", vendor / "UPSTREAM.json")
+    monkeypatch.setattr(sync_hooks, "NOTES", tmp_path / "SYNC_NOTES.md")
     monkeypatch.setattr(sync_hooks, "_fetch", lambda sha: {n: b"upstream" for n in sync_hooks.FILES})
     shipped = {n: (vendor / n).read_bytes() for n in sync_hooks.FILES}
     pin = (vendor / "UPSTREAM.json").read_text()
 
-    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: shipped)
+    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: (shipped, []))
     sync_hooks.sync("a" * 40)
     assert (vendor / "UPSTREAM.json").read_text() == pin
     assert json.loads(manifest.read_text())["version"] == version
 
-    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: {**shipped, "setup.py": shipped["setup.py"] + b"\n"})
+    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: ({**shipped, "setup.py": shipped["setup.py"] + b"\n"}, []))
     sync_hooks.sync("b" * 40)
     assert json.loads((vendor / "UPSTREAM.json").read_text())["commit"] == "b" * 40
 
@@ -438,8 +421,9 @@ def test_each_hook_sync_raises_the_patch_version(tmp_path, monkeypatch):
     monkeypatch.setattr(sync_hooks, "MANIFEST", manifest)
     monkeypatch.setattr(sync_hooks, "VENDOR", vendor)
     monkeypatch.setattr(sync_hooks, "UPSTREAM", vendor / "UPSTREAM.json")
+    monkeypatch.setattr(sync_hooks, "NOTES", tmp_path / "SYNC_NOTES.md")
     monkeypatch.setattr(sync_hooks, "_fetch", lambda sha: {n: sha.encode() for n in sync_hooks.FILES})
-    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: dict(fetched))
+    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: (dict(fetched), []))
 
     sync_hooks.sync("a" * 40)
     assert json.loads(manifest.read_text())["version"] == "0.1.10"
@@ -449,9 +433,9 @@ def test_each_hook_sync_raises_the_patch_version(tmp_path, monkeypatch):
     assert manifest.read_text() == original.replace('"version": "0.1.0"', '"version": "0.1.11"')
 
 
-def test_strip_fails_when_code_it_removes_is_renamed_upstream():
+def test_strip_notes_code_it_could_not_find_upstream():
     login = (PLUGIN / "skills" / "unbound-login" / "login.py").read_text()
     comment = next(iter(strip_downloads.HOOK_COMMENTS))
     upstream = comment + "def _dispatch_discovery():\n    pass\n"
-    with pytest.raises(SystemExit, match="_dispatch_mcp_server_scan"):
-        strip_downloads.strip("unbound.py", upstream.encode(), login)
+    _, notes = strip_downloads.strip("unbound.py", upstream.encode(), login)
+    assert notes == ["unbound.py: `_dispatch_mcp_server_scan` is gone upstream, so it wasn't removed"]

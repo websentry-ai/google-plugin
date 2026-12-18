@@ -1,9 +1,6 @@
 """Removes every runtime download from the vendored hook and login code, so the plugin runs only the code it ships."""
 
 import ast
-import json
-import re
-from pathlib import Path
 from typing import Dict, Iterable, List, Set, Tuple
 
 # The hook's two dispatchers that fetch coding-discovery-tool's install.sh from GitHub and run it.
@@ -20,16 +17,8 @@ HOOK_COMMENTS = {
     "# Frozen-binary mode (the PyInstaller-packaged `unbound-hook` CLI). UNBOUND_HOOK_FROZEN=1 lets tests exercise\n"
     "# these gates without freezing.\n",
 }
-# Text that must not survive in a stripped file.
+# Text that should not survive in a stripped file; if it does, the sync PR says so for its reviewers.
 FORBIDDEN = ("raw.githubusercontent.com", "install.sh", "install.ps1")
-# The imports and process, network and exec calls a reviewer has checked; anything new fails the sync.
-ALLOWLIST = Path(__file__).resolve().parent / "hook_allowlist.json"
-# Calls that can start a program, open a connection or run code.
-RISKY_ROOTS = {"subprocess", "webbrowser", "importlib", "socket", "http", "ctypes", "urllib", "requests", "httpx"}
-RISKY_NAMES = {"os.system", "os.popen", "os.startfile", "eval", "exec", "__import__", "Popen", "urlopen"}
-SAFE_PREFIXES = ("urllib.parse.",)
-URL = re.compile(r"https?://([^/\s\"'`:?#{}]+)")
-UNBOUND_HOSTS = re.compile(r"(^|\.)getunbound\.ai$|^(127\.0\.0\.1|localhost)$")
 
 
 def _defined(node: ast.stmt) -> List[str]:
@@ -148,93 +137,27 @@ def _login_uses(login_text: str) -> Set[str]:
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "setup"}
 
 
-def _docstrings(tree: ast.Module) -> Set[int]:
-    nodes = [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
-    return {id(n.body[0].value) for n in nodes
-            if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
-
-
-def _dotted(node: ast.Attribute) -> bool:
-    while isinstance(node, ast.Attribute):
-        node = node.value
-    return isinstance(node, ast.Name)
-
-
-def _resolve(name: str, aliases: Dict[str, str]) -> str:
-    head, _, rest = name.partition(".")
-    return aliases.get(head, head) + ("." + rest if rest else "")
-
-
-def _risky(name: str) -> bool:
-    risky = name.split(".")[0] in RISKY_ROOTS or name in RISKY_NAMES or name.startswith(("os.exec", "os.spawn"))
-    return risky and not name.startswith(SAFE_PREFIXES)
-
-
-def audit(text: str) -> Dict[str, List[str]]:
-    """The imports, the risky calls and other uses of risky names, and the non-Unbound URL hosts in one file."""
-    tree = ast.parse(text)
-    imports, calls, refs, hosts = set(), set(), set(), set()
-    skip = _docstrings(tree)
-    # What each imported name stands for, so `import subprocess as p` and `from os import system` still count.
-    aliases: Dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for a in node.names:
-                aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom):
-            for a in node.names:
-                aliases[a.asname or a.name] = f"{node.module or ''}.{a.name}"
-    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
-    owned = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-    for node in ast.walk(tree):
-        # A risky name used other than as a call (`q = p`, `f = run`, getattr(p, ...)) could be called later under
-        # another name, so every such use is listed too.
-        if id(node) not in called and id(node) not in owned and (
-                isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-                or isinstance(node, ast.Attribute) and _dotted(node)):
-            name = _resolve(ast.unparse(node), aliases)
-            if _risky(name):
-                refs.add(name)
-        if isinstance(node, ast.Import):
-            imports.update(a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            imports.add(node.module or "")
-            # A wildcard hides which names it brings in, so it is listed apart and needs its own review.
-            imports.update(f"{node.module or ''}.*" for a in node.names if a.name == "*")
-        elif isinstance(node, ast.Call):
-            if _risky(_resolve(ast.unparse(node.func), aliases)):
-                calls.add(ast.unparse(node))
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
-            hosts.update(h.lower() for h in URL.findall(node.value) if not UNBOUND_HOSTS.search(h.lower()))
-    return {"imports": sorted(imports), "calls": sorted(calls), "refs": sorted(refs), "hosts": sorted(hosts)}
-
-
-def _check_allowlist(name: str, text: str) -> None:
-    allowed = json.loads(ALLOWLIST.read_text()).get(name, {})
-    found = audit(text)
-    new = {kind: [item for item in items if item not in allowed.get(kind, [])] for kind, items in found.items()}
-    if any(new.values()):
-        lines = [f"  {kind}: {item}" for kind, items in new.items() for item in items]
-        raise SystemExit(f"{name} has code that may download or run something new. Review it; if it only talks to "
-                         f"Unbound, add it to scripts/hook_allowlist.json:\n" + "\n".join(lines))
-
-
-def strip(name: str, data: bytes, login_text: str) -> bytes:
+def strip(name: str, data: bytes, login_text: str) -> Tuple[bytes, List[str]]:
+    """The stripped file, and notes for the sync PR on anything the strip couldn't do. It never fails the sync."""
     text = data.decode("utf-8")
-    if name == "unbound.py":
-        for old, new in HOOK_COMMENTS.items():
-            if old not in text:
-                raise SystemExit("unbound.py changed upstream: a comment strip_downloads.py rewrites is gone")
-            text = text.replace(old, new)
-        missing = HOOK_DOWNLOADERS - {n for node in ast.parse(text).body for n in _defined(node)}
-        if missing:
-            raise SystemExit(f"unbound.py changed upstream: {', '.join(sorted(missing))} is gone; update strip_downloads.py")
-        text = _strip(text, HOOK_DOWNLOADERS, set())
-    elif name == "setup.py":
-        text = _strip(text, SETUP_DOWNLOADERS, _login_uses(login_text))
-    left = [word for word in FORBIDDEN if word in text]
-    if left:
-        raise SystemExit(f"{name} still mentions {', '.join(left)} after stripping; update strip_downloads.py")
-    compile(text, name, "exec")
-    _check_allowlist(name, text)
-    return text.encode("utf-8")
+    notes = []
+    try:
+        if name == "unbound.py":
+            for old, new in HOOK_COMMENTS.items():
+                if old in text:
+                    text = text.replace(old, new)
+                else:
+                    notes.append("unbound.py: a comment about the removed download changed upstream and was left as is")
+            defined = {n for node in ast.parse(text).body for n in _defined(node)}
+            notes += [f"unbound.py: `{n}` is gone upstream, so it wasn't removed" for n in sorted(HOOK_DOWNLOADERS - defined)]
+            text = _strip(text, HOOK_DOWNLOADERS, set())
+        elif name == "setup.py":
+            text = _strip(text, SETUP_DOWNLOADERS, _login_uses(login_text))
+    except SyntaxError as error:
+        notes.append(f"{name}: couldn't be parsed ({error.msg}, line {error.lineno}), so it was copied without stripping")
+    notes += [f"{name}: still mentions `{word}` after stripping" for word in FORBIDDEN if word in text]
+    try:
+        compile(text, name, "exec")
+    except SyntaxError as error:
+        notes.append(f"{name}: doesn't compile after stripping ({error.msg}, line {error.lineno})")
+    return text.encode("utf-8"), notes

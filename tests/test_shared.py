@@ -1,13 +1,12 @@
-"""Each plugin's copies of the shared files match the root files (run scripts/sync_shared.py after an edit)."""
+"""Each plugin folder is installed on its own, so each carries a copy of the root LICENSE that must match it."""
 
-import subprocess
-import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_plugin_copies_match_shared():
-    result = subprocess.run([sys.executable, str(ROOT / "scripts" / "sync_shared.py"), "--check"],
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stdout
+@pytest.mark.parametrize("plugin", ["antigravity-plugin", "gemini-plugin"])
+def test_plugin_license_matches_the_root_license(plugin):
+    assert (ROOT / plugin / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()

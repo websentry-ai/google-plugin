@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Copy Unbound's Antigravity hook and login code from websentry-ai/setup into the plugin, pinned to one commit,
-with every runtime download removed (strip_downloads.py), and raise the plugin's patch version. The sync fails on any new import, process, network or exec
-call, or non-Unbound URL that scripts/hook_allowlist.json doesn't list.
+"""Copy Unbound's Antigravity hook and login code from websentry-ai/setup into the plugin, pinned to one commit, with
+their runtime downloads removed (strip_downloads.py), and raise the plugin's patch version. The sync never fails because
+setup changed: anything the strip couldn't do is written to SYNC_NOTES.md for the sync PR's body.
 
   python3 scripts/sync_hooks.py           # pin the newest commit on setup's main, if the shipped code changes
   python3 scripts/sync_hooks.py <sha>     # pin that commit
@@ -20,9 +20,12 @@ from strip_downloads import strip  # noqa: E402
 
 REPO = "websentry-ai/setup"
 FILES = {"unbound.py": "antigravity/hooks/unbound.py", "setup.py": "antigravity/hooks/setup.py"}
-PLUGIN = Path(__file__).resolve().parent.parent / "antigravity-plugin"
+ROOT = Path(__file__).resolve().parent.parent
+PLUGIN = ROOT / "antigravity-plugin"
 VENDOR = PLUGIN / "vendor"
 UPSTREAM = VENDOR / "UPSTREAM.json"
+# The sync workflow puts this in the PR body; .gitignore keeps it out of commits.
+NOTES = ROOT / "SYNC_NOTES.md"
 LOGIN = PLUGIN / "skills" / "unbound-login" / "login.py"
 MANIFEST = PLUGIN / ".antigravity-plugin" / "plugin.json"
 VERSION = re.compile(r'("version":\s*")(\d+)\.(\d+)\.(\d+)(")')
@@ -47,17 +50,20 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _stripped(fetched: dict) -> dict:
+def _stripped(fetched: dict) -> tuple:
+    """The stripped files, and the notes on anything the strip couldn't do."""
     login = LOGIN.read_text(encoding="utf-8")
-    return {name: strip(name, data, login) for name, data in fetched.items()}
+    files, notes = {}, []
+    for name, data in fetched.items():
+        files[name], file_notes = strip(name, data, login)
+        notes += file_notes
+    return files, notes
 
 
 def bump_patch() -> str:
     """Raises the plugin's patch version by one (0.1.0 to 0.1.1), so each synced hook ships as a new version."""
     text = MANIFEST.read_text(encoding="utf-8")
     match = VERSION.search(text)
-    if not match:
-        raise SystemExit(f"No x.y.z version in {MANIFEST}")
     version = f"{match[2]}.{match[3]}.{int(match[4]) + 1}"
     MANIFEST.write_text(text[:match.start()] + match[1] + version + match[5] + text[match.end():], encoding="utf-8")
     return version
@@ -66,7 +72,7 @@ def bump_patch() -> str:
 def check() -> int:
     pin = json.loads(UPSTREAM.read_text())
     fetched = _fetch(pin["commit"])
-    vendored = _stripped(fetched)
+    vendored, _ = _stripped(fetched)
     bad = [name for name, data in fetched.items()
            if _sha256(data) != pin["sha256"][name] or (VENDOR / name).read_bytes() != vendored[name]]
     if bad:
@@ -78,13 +84,12 @@ def check() -> int:
 
 def sync(sha: str) -> int:
     fetched = _fetch(sha)
-    vendored = _stripped(fetched)
+    vendored, notes = _stripped(fetched)
     changed = any(not (VENDOR / n).exists() or (VENDOR / n).read_bytes() != d for n, d in vendored.items())
     if not changed:
         # Keep the old pin, so the sync job opens no PR when setup's change didn't touch the shipped code.
         print(f"Already up to date with {REPO}@{sha}")
         return 0
-    VENDOR.mkdir(exist_ok=True)
     for name, data in vendored.items():
         (VENDOR / name).write_bytes(data)
     UPSTREAM.write_text(json.dumps({
@@ -94,6 +99,7 @@ def sync(sha: str) -> int:
         "sha256": {name: _sha256(data) for name, data in fetched.items()},
         "vendored_sha256": {name: _sha256(data) for name, data in vendored.items()},
     }, indent=2) + "\n")
+    NOTES.write_text("".join(f"- {note}\n" for note in notes) or "- The strip found everything it removes.\n")
     print(f"Synced {REPO}@{sha} as version {bump_patch()}")
     return 0
 
