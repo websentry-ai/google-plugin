@@ -111,6 +111,40 @@ def test_golden_eval_export_with_run_names_needs_demo_org_flag(tmp_path):
     assert "Jane Roe" in exported and "Max Moe" in exported
 
 
+def test_golden_eval_export_shows_counts_whole_and_costs_with_cents(tmp_path):
+    def case_with(value):
+        return next(c for c in _cases() if any(t.get("mention_value") == value for t in c.get("checks", {}).get("truth", [])))
+    count, cost = case_with("count_action"), case_with("sum_cost")
+    run = [{"id": count["id"], "prompt": "q1", "truth": [["amounts", [[1234.0, "Block"]]]]},
+           {"id": cost["id"], "prompt": "q2", "truth": [["amounts", [[12.0, "Claude"]]]]}]
+    transcripts = tmp_path / "transcripts.json"
+    transcripts.write_text(json.dumps(run))
+    subprocess.run([sys.executable, str(EVAL / "export_sheet.py"), "--transcripts", str(transcripts),
+                    "--out", str(tmp_path / "out"), "--demo-org"], check=True, capture_output=True)
+    exported = (tmp_path / "out" / "golden_search_and_answers.csv").read_text()
+    assert "Block: 1,234." in exported and "1,234.00" not in exported
+    assert "Claude: 12.00" in exported
+
+
+def test_golden_eval_lookup_check_needs_the_exact_returned_name():
+    sys.path.insert(0, str(EVAL))
+    import run_golden_eval as runner
+
+    def lookup(*values):
+        body = json.dumps({"column": "t.user", "values": [{"value": v, "rows": 1} for v in values]}, indent=1)
+        return f'<untrusted-data source="list_column_values">\n{body}\n</untrusted-data>'
+
+    def calls(result):
+        return [[{"name": "list_column_values", "args": {"column": "t.user"}, "result": result},
+                 {"name": "query_analytics", "args": {"filters": [{"col": "t.user", "op": "in", "val": ["José"]}]}}]]
+
+    case = {"checks": {"lookup_before_query": True}}
+    passed = lambda result: runner.score(case, ["a"], calls(result), [], ("José",))["accuracy"]["lookup_before_query"]
+    assert passed(lookup("José", "Ana"))
+    assert not passed(lookup("José Ramos"))
+    assert not passed('{"error": "no value José found"}')
+
+
 def test_golden_eval_uses_checks_the_runner_knows():
     runner = (EVAL / "run_golden_eval.py").read_text()
     known = set(re.findall(r'name == "([a-z_]+)"', runner))
