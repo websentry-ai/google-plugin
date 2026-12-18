@@ -70,9 +70,14 @@ def _rows(result) -> list:
     text = "".join(getattr(c, "text", "") for c in result.content)
     match = re.search(r"<untrusted-data[^>]*>(.*?)</untrusted-data>", text, re.S)
     try:
-        return json.loads(match.group(1) if match else text).get("rows", [])
-    except (ValueError, AttributeError):
+        data = json.loads(match.group(1) if match else text)
+    except ValueError:
         return []
+    if not isinstance(data, dict):
+        return []
+    # Rows come as lists in the order of "columns"; older servers sent them as objects.
+    columns = data.get("columns") or []
+    return [dict(zip(columns, r)) if isinstance(r, list) else r for r in data.get("rows", [])]
 
 
 def _lookup_values(text: str) -> set:
