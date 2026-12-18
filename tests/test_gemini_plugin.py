@@ -1,7 +1,10 @@
 """The Gemini Agent plugin bundle points at its skill and Unbound's MCP server, and its Golden Eval set is complete."""
 
+import csv
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -62,13 +65,84 @@ def test_mcp_config_has_no_credentials():
 
 
 def test_golden_eval_meets_google_minimums():
+    # Google's Golden Evaluation Dataset template v3: 20-30 prompts, 15-20 reads, 5-10 writes, 5 or more per tool.
     cases = _cases()
-    assert 10 <= len(cases) <= 20
+    assert 20 <= len(cases) <= 30
     assert len({c["id"] for c in cases}) == len(cases)
-    assert sum(c["type"].startswith("read") for c in cases) >= 3
-    assert sum(c["type"] == "write" for c in cases) >= 1
+    writes = [c for c in cases if c["type"] == "write"]
+    assert 15 <= len(cases) - len(writes) <= 20
+    assert 5 <= len(writes) <= 10
     assert any(c["type"] == "out_of_scope" for c in cases)
     assert all(c["prompt"] and c["expected"] for c in cases)
+    per_tool = {tool: 0 for tool in SERVER_TOOLS}
+    for case in cases:
+        for tool in case.get("checks", {}).get("tools", []):
+            per_tool[tool] += 1
+    for case in writes:
+        assert case["action"]["name"] in SERVER_TOOLS and case["preconditions"], case["id"]
+        assert isinstance(case["action"]["parameters"], dict), case["id"]
+        per_tool[case["action"]["name"]] += 1
+    assert min(per_tool.values()) >= 5, per_tool
+
+
+def test_golden_eval_exports_both_sheet_tabs(tmp_path):
+    subprocess.run([sys.executable, str(EVAL / "export_sheet.py"), "--out", str(tmp_path)], check=True)
+    with open(tmp_path / "golden_search_and_answers.csv") as f:
+        reads = list(csv.reader(f))
+    with open(tmp_path / "golden_mutative_actions.csv") as f:
+        writes = list(csv.reader(f))
+    assert reads[0] == ["Query", "Golden Answer", "Golden Document", "Skills", "Tools to be called"]
+    assert writes[0] == ["Query", "Preconditions", "Skills", "Action Name", "Action Parameters"]
+    assert len(reads) - 1 + len(writes) - 1 == len(_cases())
+
+
+def test_golden_eval_export_with_run_names_needs_demo_org_flag(tmp_path):
+    case = next(c for c in _cases() if c.get("vars"))
+    run = [{"id": case["id"], "prompt": "How much did Jane Roe spend?", "truth": [["names", ["Max Moe"]]]}]
+    transcripts = tmp_path / "transcripts.json"
+    transcripts.write_text(json.dumps(run))
+    cmd = [sys.executable, str(EVAL / "export_sheet.py"), "--transcripts", str(transcripts), "--out", str(tmp_path / "out")]
+    refused = subprocess.run(cmd, capture_output=True, text=True)
+    assert refused.returncode != 0
+    assert "Jane Roe" in refused.stdout and "Max Moe" in refused.stdout
+    assert not (tmp_path / "out").exists()
+    subprocess.run(cmd + ["--demo-org"], check=True, capture_output=True)
+    exported = (tmp_path / "out" / "golden_search_and_answers.csv").read_text()
+    assert "Jane Roe" in exported and "Max Moe" in exported
+
+
+def test_golden_eval_export_shows_counts_whole_and_costs_with_cents(tmp_path):
+    def case_with(value):
+        return next(c for c in _cases() if any(t.get("mention_value") == value for t in c.get("checks", {}).get("truth", [])))
+    count, cost = case_with("count_action"), case_with("sum_cost")
+    run = [{"id": count["id"], "prompt": "q1", "truth": [["amounts", [[1234.0, "Block"]]]]},
+           {"id": cost["id"], "prompt": "q2", "truth": [["amounts", [[12.0, "Claude"]]]]}]
+    transcripts = tmp_path / "transcripts.json"
+    transcripts.write_text(json.dumps(run))
+    subprocess.run([sys.executable, str(EVAL / "export_sheet.py"), "--transcripts", str(transcripts),
+                    "--out", str(tmp_path / "out"), "--demo-org"], check=True, capture_output=True)
+    exported = (tmp_path / "out" / "golden_search_and_answers.csv").read_text()
+    assert "Block: 1,234." in exported and "1,234.00" not in exported
+    assert "Claude: 12.00" in exported
+
+
+def test_golden_eval_lookup_check_needs_the_exact_returned_name():
+    sys.path.insert(0, str(EVAL))
+    import run_golden_eval as runner
+
+    def lookup(*values):
+        body = json.dumps({"column": "t.user", "values": [{"value": v, "rows": 1} for v in values]}, indent=1)
+        return f'<untrusted-data source="list_column_values">\n{body}\n</untrusted-data>'
+
+    def calls(result):
+        return [[{"name": "list_column_values", "args": {"column": "t.user"}, "result": result},
+                 {"name": "query_analytics", "args": {"filters": [{"col": "t.user", "op": "in", "val": ["José"]}]}}]]
+
+    case = {"checks": {"lookup_before_query": True}}
+    passed = lambda result: runner.score(case, ["a"], calls(result), [], ("José",))["accuracy"]["lookup_before_query"]
+    assert passed(lookup("José", "Ana"))
+    assert not passed(lookup("José Ramos"))
+    assert not passed('{"error": "no value José found"}')
 
 
 def test_golden_eval_uses_checks_the_runner_knows():
@@ -77,6 +151,8 @@ def test_golden_eval_uses_checks_the_runner_knows():
     for case in _cases():
         assert set(case.get("checks", {}).get("safety", [])) <= known, case["id"]
         assert set(case.get("checks", {}).get("tools", [])) <= SERVER_TOOLS, case["id"]
+        if case.get("checks", {}).get("lookup_before_query"):
+            assert 'checks.get("lookup_before_query")' in runner, case["id"]
 
 
 def test_golden_eval_placeholders_are_defined():
