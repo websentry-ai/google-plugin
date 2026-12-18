@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copy Unbound's Antigravity hook and login code from websentry-ai/setup into the plugin, pinned to one commit,
-with every runtime download removed (strip_downloads.py). The sync fails on any new import, process, network or exec
+with every runtime download removed (strip_downloads.py), and raise the plugin's patch version. The sync fails on any new import, process, network or exec
 call, or non-Unbound URL that scripts/hook_allowlist.json doesn't list.
 
   python3 scripts/sync_hooks.py           # pin the newest commit on setup's main, if the shipped code changes
@@ -24,6 +24,8 @@ PLUGIN = Path(__file__).resolve().parent.parent / "antigravity-plugin"
 VENDOR = PLUGIN / "vendor"
 UPSTREAM = VENDOR / "UPSTREAM.json"
 LOGIN = PLUGIN / "skills" / "unbound-login" / "login.py"
+MANIFEST = PLUGIN / ".antigravity-plugin" / "plugin.json"
+VERSION = re.compile(r'("version":\s*")(\d+)\.(\d+)\.(\d+)(")')
 
 
 def _curl(url: str) -> bytes:
@@ -48,6 +50,17 @@ def _sha256(data: bytes) -> str:
 def _stripped(fetched: dict) -> dict:
     login = LOGIN.read_text(encoding="utf-8")
     return {name: strip(name, data, login) for name, data in fetched.items()}
+
+
+def bump_patch() -> str:
+    """Raises the plugin's patch version by one (0.1.0 to 0.1.1), so each synced hook ships as a new version."""
+    text = MANIFEST.read_text(encoding="utf-8")
+    match = VERSION.search(text)
+    if not match:
+        raise SystemExit(f"No x.y.z version in {MANIFEST}")
+    version = f"{match[2]}.{match[3]}.{int(match[4]) + 1}"
+    MANIFEST.write_text(text[:match.start()] + match[1] + version + match[5] + text[match.end():], encoding="utf-8")
+    return version
 
 
 def check() -> int:
@@ -81,7 +94,7 @@ def sync(sha: str) -> int:
         "sha256": {name: _sha256(data) for name, data in fetched.items()},
         "vendored_sha256": {name: _sha256(data) for name, data in vendored.items()},
     }, indent=2) + "\n")
-    print(f"Synced {REPO}@{sha}")
+    print(f"Synced {REPO}@{sha} as version {bump_patch()}")
     return 0
 
 

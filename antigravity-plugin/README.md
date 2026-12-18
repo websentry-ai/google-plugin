@@ -42,7 +42,8 @@ so treat it as a trial path, not enforcement. For enforcement, install the hooks
 
 `vendor/` is never edited by hand. The `sync-hooks` workflow checks `websentry-ai/setup`'s `main` every day. If the
 shipped code changed, it opens a PR that copies the new files, removes their runtime downloads with
-`scripts/strip_downloads.py`, and records the SHA-256 of both. The setup script's own discovery download and its hook
+`scripts/strip_downloads.py`, records the SHA-256 of both and raises the plugin's patch version (0.1.0 to 0.1.1). The
+sync also fails if the stripped code reads a name that is no longer defined. The setup script's own discovery download and its hook
 installer are left out. The sync fails, and opens no PR, if setup adds an import, a process, network or exec call, or a
 non-Unbound URL that `scripts/hook_allowlist.json` doesn't list. Review the new code, and add it to that file only if it
 talks to Unbound alone. A listed call can still be given new arguments, so review each sync PR's diff before merging.

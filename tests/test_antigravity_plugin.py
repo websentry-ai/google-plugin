@@ -406,9 +406,13 @@ def test_sync_fails_on_new_download_code(added):
         strip_downloads.strip("setup.py", upstream.encode(), login)
 
 
-def test_sync_keeps_the_pin_when_shipped_code_is_unchanged(tmp_path, monkeypatch):
+def test_sync_keeps_the_pin_and_version_when_shipped_code_is_unchanged(tmp_path, monkeypatch):
     vendor = tmp_path / "vendor"
     shutil.copytree(PLUGIN / "vendor", vendor)
+    manifest = tmp_path / "plugin.json"
+    manifest.write_text((PLUGIN / ".antigravity-plugin" / "plugin.json").read_text())
+    version = json.loads(manifest.read_text())["version"]
+    monkeypatch.setattr(sync_hooks, "MANIFEST", manifest)
     monkeypatch.setattr(sync_hooks, "VENDOR", vendor)
     monkeypatch.setattr(sync_hooks, "UPSTREAM", vendor / "UPSTREAM.json")
     monkeypatch.setattr(sync_hooks, "_fetch", lambda sha: {n: b"upstream" for n in sync_hooks.FILES})
@@ -418,7 +422,36 @@ def test_sync_keeps_the_pin_when_shipped_code_is_unchanged(tmp_path, monkeypatch
     monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: shipped)
     sync_hooks.sync("a" * 40)
     assert (vendor / "UPSTREAM.json").read_text() == pin
+    assert json.loads(manifest.read_text())["version"] == version
 
     monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: {**shipped, "setup.py": shipped["setup.py"] + b"\n"})
     sync_hooks.sync("b" * 40)
     assert json.loads((vendor / "UPSTREAM.json").read_text())["commit"] == "b" * 40
+
+
+def test_each_hook_sync_raises_the_patch_version(tmp_path, monkeypatch):
+    vendor = tmp_path / "vendor"
+    shutil.copytree(PLUGIN / "vendor", vendor)
+    manifest = tmp_path / "plugin.json"
+    original = (PLUGIN / ".antigravity-plugin" / "plugin.json").read_text()
+    manifest.write_text(original.replace('"version": "0.1.0"', '"version": "0.1.9"'))
+    monkeypatch.setattr(sync_hooks, "MANIFEST", manifest)
+    monkeypatch.setattr(sync_hooks, "VENDOR", vendor)
+    monkeypatch.setattr(sync_hooks, "UPSTREAM", vendor / "UPSTREAM.json")
+    monkeypatch.setattr(sync_hooks, "_fetch", lambda sha: {n: sha.encode() for n in sync_hooks.FILES})
+    monkeypatch.setattr(sync_hooks, "_stripped", lambda fetched: dict(fetched))
+
+    sync_hooks.sync("a" * 40)
+    assert json.loads(manifest.read_text())["version"] == "0.1.10"
+    sync_hooks.sync("b" * 40)
+    assert json.loads(manifest.read_text())["version"] == "0.1.11"
+    # Only the version line changes, so the manifest keeps its layout.
+    assert manifest.read_text() == original.replace('"version": "0.1.0"', '"version": "0.1.11"')
+
+
+def test_strip_fails_when_code_it_removes_is_renamed_upstream():
+    login = (PLUGIN / "skills" / "unbound-login" / "login.py").read_text()
+    comment = next(iter(strip_downloads.HOOK_COMMENTS))
+    upstream = comment + "def _dispatch_discovery():\n    pass\n"
+    with pytest.raises(SystemExit, match="_dispatch_mcp_server_scan"):
+        strip_downloads.strip("unbound.py", upstream.encode(), login)

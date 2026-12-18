@@ -226,6 +226,9 @@ def strip(name: str, data: bytes, login_text: str) -> bytes:
             if old not in text:
                 raise SystemExit("unbound.py changed upstream: a comment strip_downloads.py rewrites is gone")
             text = text.replace(old, new)
+        missing = HOOK_DOWNLOADERS - {n for node in ast.parse(text).body for n in _defined(node)}
+        if missing:
+            raise SystemExit(f"unbound.py changed upstream: {', '.join(sorted(missing))} is gone; update strip_downloads.py")
         text = _strip(text, HOOK_DOWNLOADERS, set())
     elif name == "setup.py":
         text = _strip(text, SETUP_DOWNLOADERS, _login_uses(login_text))
