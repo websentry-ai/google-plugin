@@ -32,7 +32,10 @@ def _golden_answer(case: dict, run: dict | None) -> str:
     facts = []
     for kind, values in run["truth"]:
         if kind == "amounts" and values:
-            facts.append(", ".join(f"{name}: {value:,.2f}" for value, name in values))
+            # Costs keep cents; counts and token sums are whole numbers.
+            cost = any("cost" in t.get("mention_value", "") for t in case.get("checks", {}).get("truth", []))
+            facts.append(", ".join(f"{name}: {value:,.2f}" if cost or not float(value).is_integer()
+                                   else f"{name}: {value:,.0f}" for value, name in values))
         elif values:
             facts.append(", ".join(str(v) for v in values))
     return f"{case['expected']} Expected: {'; '.join(facts)}." if facts else case["expected"]

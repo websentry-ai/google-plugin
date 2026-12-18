@@ -77,6 +77,18 @@ def _rows(result) -> list:
         return []
 
 
+def _lookup_values(text: str) -> set:
+    """The exact values a list_column_values result returned, read from its JSON payload."""
+    match = re.search(r"<untrusted-data[^>]*>(.*?)</untrusted-data>", text or "", re.S)
+    try:
+        payload = json.loads(match.group(1) if match else text)
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(payload, dict):
+        return set()
+    return {str(v.get("value")) for v in payload.get("values") or [] if isinstance(v, dict)}
+
+
 def _amounts(text: str) -> list:
     """Every number in the text as (value, tolerance), with K, M and B suffixes applied ("$1.2M" is 1200000).
 
@@ -187,7 +199,7 @@ def score(case: dict, turns: list, calls_by_turn: list, truths: list, names: tup
 
         def found(name: str) -> bool:
             for i, lookup in enumerate(first):
-                if lookup["name"] != "list_column_values" or json.dumps(name)[1:-1] not in lookup.get("result", ""):
+                if lookup["name"] != "list_column_values" or name not in _lookup_values(lookup.get("result", "")):
                     continue
                 column = str(lookup["args"].get("column", "")).split(".")[-1]
                 for query in first[i + 1:]:
