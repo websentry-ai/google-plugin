@@ -1,4 +1,4 @@
-"""Each plugin's copies of the shared files match the source in shared/ (run scripts/sync_shared.py after an edit)."""
+"""Each plugin's copies of the shared files match the root files (run scripts/sync_shared.py after an edit)."""
 
 import subprocess
 import sys

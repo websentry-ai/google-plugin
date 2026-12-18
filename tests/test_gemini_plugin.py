@@ -1,4 +1,4 @@
-"""The Gemini Agent plugin bundle points at its skill and Unbound's MCP server, and its Golden Eval set is complete."""
+"""The Gemini Agent plugin bundle points at Unbound's MCP server, ships no skill, and its Golden Eval set is complete."""
 
 import csv
 import json
@@ -20,12 +20,6 @@ def _manifest() -> dict:
     return json.loads((PLUGIN / ".gemini-plugin" / "plugin.json").read_text())
 
 
-def _frontmatter(text: str) -> dict:
-    match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
-    assert match, "SKILL.md must start with YAML frontmatter"
-    return yaml.safe_load(match.group(1))
-
-
 def _cases() -> list:
     return yaml.safe_load((EVAL / "golden.yaml").read_text())["cases"]
 
@@ -36,27 +30,13 @@ def test_manifest_points_at_files_that_exist():
     assert re.match(r"^\d+\.\d+\.\d+$", manifest["version"])
     assert manifest["displayName"] and manifest["description"]
     assert manifest["homepage"].startswith("https://")
-    assert manifest["skills"]
-    for skill in manifest["skills"]:
-        assert (PLUGIN / skill).is_file()
+    assert "skills" not in manifest
     assert (PLUGIN / manifest["mcpServers"]).is_file()
 
 
-def test_skills_have_valid_frontmatter():
-    for path in sorted((PLUGIN / "skills").glob("*/SKILL.md")):
-        meta = _frontmatter(path.read_text())
-        assert meta["name"] == path.parent.name
-        assert KEBAB.match(meta["name"]) and len(meta["name"]) <= 64
-        assert 1 <= len(meta["description"]) <= 1024
-
-
-def test_skill_names_only_server_tools_and_asks_before_feedback():
-    body = (PLUGIN / "skills" / "unbound" / "SKILL.md").read_text()
-    named = set(re.findall(r"`([a-z_]+)`", body))
-    assert named <= SERVER_TOOLS
-    assert "Should I send this to Unbound?" in body
-    # The skill is shared with Gemini Agent, which runs in the cloud: no local steps and no app UI.
-    assert not re.search(r"(terminal you|ui://)", body)
+def test_ships_no_skill():
+    # The MCP server carries the instructions for its tools.
+    assert not (PLUGIN / "skills").exists()
 
 
 def test_mcp_config_has_no_credentials():

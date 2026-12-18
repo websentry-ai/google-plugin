@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ["antigravity-plugin", "gemini-plugin"]
 # Source in the repo -> path inside each plugin. Each plugin folder is installed on its own, so it needs its own copy.
 SHARED = {
-    "shared/skills/unbound/SKILL.md": "skills/unbound/SKILL.md",
     "LICENSE": "LICENSE",
 }
 

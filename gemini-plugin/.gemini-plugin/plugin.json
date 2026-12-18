@@ -12,6 +12,5 @@
   "homepage": "https://getunbound.ai",
   "license": "MIT",
   "keywords": ["security", "governance", "dlp", "ai-usage", "coding-agents", "mcp"],
-  "skills": ["./skills/unbound/SKILL.md"],
   "mcpServers": "./.mcp.json"
 }

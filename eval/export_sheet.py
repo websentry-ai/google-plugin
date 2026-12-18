@@ -9,7 +9,8 @@ from pathlib import Path
 import yaml
 
 EVAL = Path(__file__).resolve().parent
-SKILL = "unbound"
+# No skill answers these queries; the MCP server carries the instructions for its tools.
+SKILL = "None"
 READ_HEADERS = ["Query", "Golden Answer", "Golden Document", "Skills", "Tools to be called"]
 WRITE_HEADERS = ["Query", "Preconditions", "Skills", "Action Name", "Action Parameters"]
 

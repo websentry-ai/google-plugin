@@ -10,7 +10,6 @@ only your own organization's data.
 |---|---|
 | `.antigravity-plugin/plugin.json` | Name, description, logo and suggested prompts |
 | `mcp_config.json` | Connects the `unbound` MCP server and marks its 4 tools eager |
-| `skills/unbound/SKILL.md` | When to use Unbound, when not to, and the order to call its tools |
 | `rules/ask-before-feedback.md` | Always-on rule: ask the user before sending feedback to Unbound |
 | `hooks.json` | Runs Unbound's hook on `PreToolUse`, `PostToolUse`, `PreInvocation`, `Stop` and `SessionStart` |
 | `scripts/unbound_hook.py` | Picks which hook runs for each event (see Hooks) |
@@ -57,8 +56,7 @@ python3 scripts/sync_hooks.py --check   # vendored files are the pinned commit's
 ## Feedback
 
 Unbound's MCP server tells the model to send feedback without asking. The always-on rule
-`rules/ask-before-feedback.md` overrides that, so the model asks the user first in every chat, with or without the skill
-loaded. Delete the rule to let the model send feedback on its own.
+`rules/ask-before-feedback.md` overrides that, so the model asks the user first in every chat. Delete the rule to let the model send feedback on its own.
 
 ## Tools
 
@@ -76,7 +74,7 @@ to the model on every turn, so it can call the tool directly, at the cost of mor
 
 ## Checks
 
-`tests/test_antigravity_plugin.py` checks the manifest, the skill, the rules and `mcp_config.json`, and that `mcp_config.json`
+`tests/test_antigravity_plugin.py` checks the manifest, the login skill, the rules and `mcp_config.json`, and that `mcp_config.json`
 names exactly the server's 4 tools. It also runs the hook launcher and checks the vendored files against
 their pinned SHA-256. Before a release, also run Antigravity's own validator:
 

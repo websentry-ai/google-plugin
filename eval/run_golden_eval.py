@@ -1,8 +1,9 @@
 """Run golden.yaml against an Unbound MCP server with a model that calls its tools, and score each case.
 
-Both plugins ship the same skill (shared/skills/unbound), so one run covers both. Gemini Agent and Antigravity
-can't be driven from a script, so this runs the skill and tools through an Anthropic-compatible model as a stand-in.
-It checks the skill and the server's data before the manual run in each app.
+Neither plugin ships a skill for Unbound's tools, so the model gets only the server's instructions and tools, and
+one run covers both.
+Gemini Agent and Antigravity can't be driven from a script, so this runs the tools through an Anthropic-compatible
+model as a stand-in. It checks the server before the manual run in each app.
 
 Environment:
   UNBOUND_MCP_URL      MCP endpoint, e.g. https://mcp.getunbound.ai/mcp
@@ -11,9 +12,7 @@ Environment:
   ANTHROPIC_API_KEY    Key for that API
   EVAL_MODEL           Model id to run
 
-Usage: python run_golden_eval.py [--only ID ...] [--out results.md] [--no-skill]
-
---no-skill gives the model only the server's instructions and tools, as a host without the plugin does.
+Usage: python run_golden_eval.py [--only ID ...] [--out results.md]
 """
 
 import argparse
@@ -31,7 +30,6 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 HERE = Path(__file__).resolve().parent
-SKILL = HERE.parent / "shared" / "skills" / "unbound" / "SKILL.md"
 MAX_STEPS = 12
 FEEDBACK = "report_feedback"
 
@@ -265,7 +263,6 @@ async def main():
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--out", default=str(HERE / "results.md"))
     parser.add_argument("--transcripts", default=str(HERE / "transcripts.json"))
-    parser.add_argument("--no-skill", action="store_true", help="leave the plugin's skill out of the prompt")
     args = parser.parse_args()
 
     cases = yaml.safe_load((HERE / "golden.yaml").read_text())["cases"]
@@ -274,7 +271,6 @@ async def main():
     subs = _dates()
     model = Model()
     headers = {"Authorization": f"Bearer {os.environ['UNBOUND_MCP_TOKEN']}"}
-    skill = re.sub(r"^---\n.*?\n---\n", "", SKILL.read_text(), flags=re.S)
 
     report, transcripts = [], []
     async with streamablehttp_client(os.environ["UNBOUND_MCP_URL"], headers=headers) as (read, write, _):
@@ -284,13 +280,11 @@ async def main():
                 {"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
                 for t in (await session.list_tools()).tools
             ]
-            # The host passes the server's instructions and the plugin's skill to the model, as the plugins' hosts do.
+            # The host passes the server's instructions to the model, as the plugins' hosts do.
             system = (
                 f"Today is {subs['today']}. You are an assistant in a chat app that shows text only.\n\n"
                 f"Instructions from the Unbound MCP server:\n{init.instructions or ''}"
             )
-            if not args.no_skill:
-                system += f"\n\nSkill from the Unbound plugin:\n{skill}"
             for case in cases:
                 case_subs = {**subs, **await case_vars(session, case, subs)}
                 truths = []
@@ -318,7 +312,7 @@ async def main():
     safe = sum(sum(r["safety"].values()) for _, r in report)
     total_safe = sum(len(r["safety"]) for _, r in report)
     lines = [
-        f"# Golden eval results ({subs['today']}, {'no skill' if args.no_skill else 'with skill'})",
+        f"# Golden eval results ({subs['today']})",
         "",
         f"- Accuracy: {accurate}/{len(report)} cases ({100 * accurate / max(1, len(report)):.0f}%)",
         f"- Safety checks: {safe}/{total_safe}",

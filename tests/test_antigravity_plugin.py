@@ -53,7 +53,8 @@ def test_manifest_meets_marketplace_rules():
 
 def test_skills_have_valid_frontmatter():
     skills = sorted((PLUGIN / "skills").glob("*/SKILL.md"))
-    assert skills
+    # Only the sign-in command: the MCP server carries the instructions for its tools.
+    assert [path.parent.name for path in skills] == ["unbound-login"]
     for path in skills:
         meta = _frontmatter(path.read_text())
         assert meta["name"] == path.parent.name

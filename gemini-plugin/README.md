@@ -15,16 +15,14 @@ organization's data.
 
 | Path | What it does |
 |---|---|
-| `.gemini-plugin/plugin.json` | Name, description, version, the skill and the MCP config |
+| `.gemini-plugin/plugin.json` | Name, description, version and the MCP config |
 | `.mcp.json` | Connects the `unbound` MCP server over Streamable HTTP |
-| `skills/unbound/SKILL.md` | When to use Unbound, the order to call its tools, Markdown answers, and asking before feedback |
 | `CHANGELOG.md` | What changed in each version |
 | `LICENSE` | MIT |
 
-`skills/unbound/SKILL.md` and `LICENSE` are copies of `shared/skills/unbound/SKILL.md` and the root `LICENSE`, the
-same files the Antigravity plugin ships. Edit the source, then run `python scripts/sync_shared.py`. There are no hooks
-and no rules files: Gemini runs in the cloud and runs no local commands, so the skill itself says to ask before
-sending feedback.
+`LICENSE` is a copy of the root `LICENSE`. Edit the root file, then run `python scripts/sync_shared.py`. There are no
+skills, hooks or rules files: Unbound's MCP server carries the instructions for its tools, including asking the user
+before it sends feedback.
 
 ## Sign-in
 
@@ -51,9 +49,9 @@ holds no keys and no secrets.
 
 ## Golden Eval
 
-The Golden Eval is in the repo's `eval/` folder. It tests the shared skill, so it covers this plugin and the
+The Golden Eval is in the repo's `eval/` folder. It tests Unbound's MCP server, so it covers this plugin and the
 Antigravity plugin. To run it in Gemini Agent: open Customize, then Plugins, then Discover. Install Unbound and sign
-in. Type `/` to check that the Unbound skill is listed. Then send each prompt in `eval/golden.yaml` in a new chat,
+in. Then send each prompt in `eval/golden.yaml` in a new chat,
 send `follow_up` where a case has one, and mark each case against `expected`. `eval/export_sheet.py` writes the
 cases as the two tabs of Google's Golden Eval sheet.
 
